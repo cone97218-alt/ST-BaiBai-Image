@@ -82,7 +82,6 @@ export async function buildTextMessages(
   }
 
   const previous = scanFloors
-    .filter(floor => floor !== anchorFloor)
     .map(
       floor =>
         `--- 上下文｜${roleLabel(context, floor)} ---\n${cleanHistoryText(
