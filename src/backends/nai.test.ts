@@ -641,7 +641,7 @@ describe('buildNaiParameters', () => {
     ]);
   });
 
-  it('v1: draw 模式把对白拼进对应格', () => {
+  it('v1: draw 模式把说话人的对白放进角色 caption', () => {
     const comicData = {
       format: 'nai5-comic' as const,
       version: 1 as const,
@@ -653,7 +653,7 @@ describe('buildNaiParameters', () => {
           box: 'top half',
           description: 'the catboy bowing',
           cast: ['C1'],
-          texts: [{ text: '晚上好。', kind: 'speech' as const, side: 'right' as const }],
+          texts: [{ text: '晚上好。', kind: 'speech' as const, speaker: 'C1', side: 'right' as const }],
         },
       ],
     };
@@ -663,10 +663,15 @@ describe('buildNaiParameters', () => {
       comicTextMode: 'draw',
       seed: 42,
     });
-    const base = (p.v4_prompt as { caption: { base_caption: string } }).caption.base_caption;
-    expect(base).toContain('Text: 晚上好。');
-    expect(base).not.toContain('speech bubble');
-    expect(base).not.toContain('on the right');
+    const caption = (p.v4_prompt as {
+      caption: {
+        base_caption: string;
+        char_captions: Array<{ char_caption: string }>;
+      };
+    }).caption;
+    expect(caption.base_caption).not.toContain('Text (C1)');
+    expect(caption.base_caption).not.toContain('speech bubble');
+    expect(caption.char_captions[0]?.char_caption).toContain('speech bubble, Text: 晚上好。');
   });
 });
 
