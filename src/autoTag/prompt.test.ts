@@ -104,8 +104,53 @@ describe('auto tag prompt', () => {
     expect(messages.some(message => message.content.includes('"position"'))).toBe(true);
   });
 
-  it('turns a positive minimum into a strict image-count range', async () => {
+  /**
+   * 请求走的是服务端裸代理 / generateRaw,两条路 ST 都不做宏替换。
+   * 若不自己展宏,预设条目与正文里的 {{user}}/{{char}} 会原样发给模型。
+   */
+  it('expands ST macros via the host substituteParams on every message', async () => {
+    const ctx = context();
+    ctx.substituteParams = (text: string) =>
+      text.replaceAll('{{user}}', '玩家').replaceAll('{{char}}', '小雪');
+    ctx.chat[1].mes = '{{user}} 看向 {{char}}';
     const options: AutoTagSettings = {
+      enabled: true,
+      contextMessages: 2,
+      minImages: 0,
+      maxImages: 1,
+      retryCount: 1,
+      autoGenerate: true,
+      prompts: prompts({ jailbreak: '称呼 {{user}} 为「你」' }),
+    };
+    const messages = await buildAutoTagMessages(ctx, 1, options, null);
+    const joined = messages.map(message => message.content).join('\n');
+
+    expect(messages[0].content).toContain('称呼 玩家 为「你」');
+    expect(joined).toContain('玩家 看向 小雪');
+    expect(joined).not.toContain('{{user}}');
+    expect(joined).not.toContain('{{char}}');
+  });
+
+  it('keeps macros verbatim when the host has no substituteParams', async () => {
+    const ctx = context();
+    ctx.chat[1].mes = '{{user}} 看向 {{char}}';
+    const options: AutoTagSettings = {
+      enabled: true,
+      contextMessages: 2,
+      minImages: 0,
+      maxImages: 1,
+      retryCount: 1,
+      autoGenerate: true,
+      prompts: prompts({ jailbreak: '称呼 {{user}} 为「你」' }),
+    };
+    const messages = await buildAutoTagMessages(ctx, 1, options, null);
+    const joined = messages.map(message => message.content).join('\n');
+
+    expect(joined).toContain('称呼 {{user}} 为「你」');
+    expect(joined).toContain('{{user}} 看向 {{char}}');
+  });
+
+  it('turns a positive minimum into a strict image-count range', async () => {    const options: AutoTagSettings = {
       enabled: true,
       contextMessages: 2,
       minImages: 2,

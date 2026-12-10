@@ -143,8 +143,9 @@ function recentFloors(context: STContext, targetFloor: number, count: number): n
 
 function roleLabel(context: STContext, floor: number): string {
   const message = context.chat[floor];
-  if (message.is_user) return `user（${message.name || context.name1 || 'User'}）`;
-  return `assistant（${message.name || context.name2 || 'Assistant'}）`;
+  // 名字可能是空白串:直接拼会得到「user（ ）」这种看起来像空角色的标签。
+  if (message.is_user) return `user（${(message.name || context.name1 || 'User').trim() || 'User'}）`;
+  return `assistant（${(message.name || context.name2 || 'Assistant').trim() || 'Assistant'}）`;
 }
 
 export async function buildAutoTagMessages(
@@ -435,6 +436,28 @@ export async function buildAutoTagMessages(
       messages[messages.length - 1].content = `${messages[messages.length - 1].content}\n\n${chunk.content}`;
     } else {
       messages.push(chunk);
+    }
+  }
+
+  /**
+   * 末道工序:展开 ST 宏。
+   *
+   * 本轮请求走的是两条「ST 不会替我们展宏」的路:自建渠道 = 服务端裸代理
+   * (/api/backends/chat-completions/generate),跟随主 API = generateRaw(明确不带宏/上下文)。
+   * 于是预设条目、画卷的「本作临时设定」、角色卡与正文里写的 {{user}}/{{char}}/{{persona}}
+   * 会被原样发给模型——主对话里同样一句话是展开过的,这里不展开就是两边口径不一致。
+   * 拿不到 substituteParams(旧版/宿主异常)时保持原文,绝不自行猜测用户名。
+   */
+  const substitute = typeof context.substituteParams === 'function' ? context.substituteParams : null;
+  if (substitute) {
+    for (const message of messages) {
+      if (!message.content.includes('{{')) continue;
+      try {
+        message.content = substitute(message.content);
+      } catch (e) {
+        // 展宏失败只影响这一段,保留原文比整轮报废好
+        console.log('[柏宝绘] 提示词展宏失败(保留原文):', e);
+      }
     }
   }
 
