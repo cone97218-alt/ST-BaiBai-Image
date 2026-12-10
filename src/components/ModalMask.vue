@@ -22,6 +22,11 @@ defineProps<{
   open?: boolean;
   /** 叠加在其它弹窗之上(更高 z-index),如渠道弹窗里再开删除确认 */
   topLayer?: boolean;
+  /**
+   * 整屏模式:去掉遮罩的 24px 内边距、子元素拉满视口。
+   * 给「内容本身就是工作台」的弹窗用(提示词预设管理器),普通确认框不要开。
+   */
+  fullscreen?: boolean;
 }>();
 
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -34,7 +39,7 @@ const emit = defineEmits<{ (e: 'close'): void }>();
       <div
         v-if="open"
         class="bbi-modal-mask"
-        :class="{ 'bbi-modal-mask-top': topLayer }"
+        :class="{ 'bbi-modal-mask-top': topLayer, 'bbi-modal-mask-full': fullscreen }"
         @mousedown.self="emit('close')"
       >
         <slot />
@@ -47,5 +52,11 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 /* 叠加层:盖在普通弹窗之上(与 ConfirmDialog 的 -top 同级) */
 .bbi-modal-mask-top {
   z-index: 10002;
+}
+
+/* 整屏模式:遮罩不再留内边距,子元素按 stretch 铺满整块视口 */
+.bbi-modal-mask-full {
+  padding: 0;
+  align-items: stretch;
 }
 </style>

@@ -457,7 +457,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 </script>
 
 <template>
-  <ModalMask :open="open" @close="close">
+  <ModalMask :open="open" fullscreen @close="close">
     <div class="bbi-modal bbi-pm-modal" role="dialog" aria-modal="true" aria-label="提示词预设管理器">
       <!-- 头部 -->
       <header class="bbi-modal-head bbi-pm-head">
@@ -862,13 +862,12 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 <style scoped>
 .bbi-pm-modal {
-  /* 全屏化：提示词编辑是重度文本操作，把版面几乎都给内容 */
-  width: min(1440px, 98vw);
-  max-width: 98vw;
-  height: 94vh;
-  height: 94dvh;
-  max-height: 94vh;
-  max-height: 94dvh;
+  /* 整屏：ModalMask 的 fullscreen 已经去掉遮罩内边距并 stretch，这里直接铺满 */
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
   /* 盖掉基础弹窗的 18px 内边距与 14px 间距：顶部区自己带内边距，列表自己滚动 */
   padding: 0;
   gap: 0;
@@ -1267,13 +1266,13 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 }
 
 @media (max-width: 640px) {
-  /* 弹窗占满/贴边，最大化手机屏幕利用率 */
+  /* 手机：整屏已经是满的，这里只压缩顶部条与编辑区的最小高度 */
   .bbi-pm-modal {
-    width: 99vw;
-    max-width: 99vw;
-    height: 96vh;
-    max-height: 96vh;
-    margin: 0 auto;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
   }
 
   .bbi-pm-textarea {
