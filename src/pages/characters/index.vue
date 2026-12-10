@@ -27,7 +27,7 @@ import {
   removeGlobalCharTag,
   upsertGlobalCharTag,
 } from '@/state/globalCharTags';
-import { getContext, resolveUserName } from '@/st/context';
+import { getContext } from '@/st/context';
 import { computed, ref } from 'vue';
 
 /**
@@ -267,7 +267,7 @@ async function regenerateFromBook() {
   }
   regenerating.value = true;
   try {
-    const memory = readBookMemory(floor, ctx.chat[floor]?.mes ?? '', resolveUserName(ctx));
+    const memory = readBookMemory(floor, ctx.chat[floor]?.mes ?? '', ctx.name1);
     const role = memory?.roles.find(r => r.name === name);
     if (!role?.desc) {
       toastr.info('柏宝书最新状态里没有该角色的外貌记录,可手动填写', '柏宝绘');

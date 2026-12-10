@@ -55,8 +55,6 @@ vi.mock('@/backends/nai', () => ({
 vi.mock('@/st/context', () => ({
   getContext: () => ({ chat: [{ mes: 'story text', is_user: false }], name1: '用户' }),
   isAiStoryMessage: (message: any) => Boolean(message?.mes && !message.is_user),
-  // 主角名统一走这个入口；这里给真实实现的最小等价物
-  resolveUserName: (context: any) => String(context?.name1 || '').trim() || '主角',
 }));
 
 vi.mock('@/state/settings', () => ({

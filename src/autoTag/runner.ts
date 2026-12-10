@@ -32,7 +32,7 @@ import {
   markForAutoGenerate,
 } from '@/floor/autoGenerate';
 import { applyMessageText, type ApplyMessageResult } from '@/st/messageEdit';
-import { getContext, isAiStoryMessage, resolveUserName, type STMessage } from '@/st/context';
+import { getContext, isAiStoryMessage, type STMessage } from '@/st/context';
 import {
   hasImageTagTrace,
   parseImageTags,
@@ -296,7 +296,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
   running.set(runKey, controller);
 
   try {
-    const memory = readBookMemory(floor, context.chat[floor]?.mes ?? '', resolveUserName(context));
+    const memory = readBookMemory(floor, context.chat[floor]?.mes ?? '', context.name1);
     // 单槽重写:库文本要包含本楼已落档的增量(首次全量分析建的档),否则 AI 会把
     // 已建档角色当新人重写。charTagsBeforeFloor(floor + 1) 正好含本楼(swipe 匹配时生效)。
     const entriesBefore = slot ? charTagsBeforeFloor(floor + 1) : charTagsBeforeFloor(floor);

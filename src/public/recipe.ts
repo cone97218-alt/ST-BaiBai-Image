@@ -10,7 +10,7 @@ import { normalizeOrientation, type Orientation } from '@/backends/size';
 import { deleteImageFileOnly, saveExternalImage } from '@/floor/storage';
 import { backendStatus, decideSeed, generateImage } from '@/generate';
 import type { GenerationMeta } from '@/generationMeta';
-import { getContext, isAiStoryMessage, resolveUserName } from '@/st/context';
+import { getContext, isAiStoryMessage } from '@/st/context';
 import { serializeImageTag, stripImageTags } from '@/st/imageTagRegex';
 import {
   charTagsBeforeFloor,
@@ -341,7 +341,7 @@ export async function generateFromRecipe(
     maxImages: maxPages,
     contextMessages,
   };
-  const memory = readBookMemory(target.first, target.sourceText, resolveUserName(context));
+  const memory = readBookMemory(target.first, target.sourceText, context.name1);
   const entriesBefore = charTagsBeforeFloor(target.first);
   const lockedNames = lockedCharTagNames();
   const anchors = resolveCharAnchors(entriesBefore, lockedNames);
