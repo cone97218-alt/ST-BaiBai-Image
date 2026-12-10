@@ -862,7 +862,11 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 <style scoped>
 .bbi-pm-modal {
-  /* 整屏：ModalMask 的 fullscreen 已经去掉遮罩内边距并 stretch，这里直接铺满 */
+  /* 整屏：ModalMask 的 fullscreen 去掉遮罩内边距；
+     这里再自己钉死在视口上（inset: 0），这样无论遮罩怎么设 padding / flex 居中，
+     都不会把面板缩成一圈留白的卡片——手机端尤其需要这层兜底。 */
+  position: fixed;
+  inset: 0;
   width: 100%;
   max-width: none;
   height: 100%;
@@ -1266,15 +1270,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 }
 
 @media (max-width: 640px) {
-  /* 手机：整屏已经是满的，这里只压缩顶部条与编辑区的最小高度 */
-  .bbi-pm-modal {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: none;
-    margin: 0;
-  }
-
+  /* 手机：整屏已经钉在视口上，这里只压缩编辑区最小高度 */
   .bbi-pm-textarea {
     min-height: 200px;
   }
