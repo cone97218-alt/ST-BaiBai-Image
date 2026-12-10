@@ -4,6 +4,13 @@ import { requestCompletion, requestViaMainApi } from '@/api/client';
 import { buildTextMessages } from '@/autoTag/textPrompt';
 import { getTagGenChannel, settings } from '@/state/settings';
 import { generateText, listTextPresets } from './text';
+import {
+  createTextPreset,
+  deleteTextPreset,
+  getTextPreset,
+  resetTextPreset,
+  saveTextPreset,
+} from './text';
 
 const { channel, state } = vi.hoisted(() => ({
   channel: { id: 'ch_1', name: '副 API', url: 'https://example.com/v1', model: 'cheap-model' },
@@ -96,5 +103,50 @@ describe('文字预设公开接口', () => {
     await expect(
       generateText({ presetId: 'nope', brief: 'x' }),
     ).rejects.toMatchObject({ code: 'invalid_args' });
+  });
+
+  it('可以读出内置预设的完整条目', () => {
+    const preset = getTextPreset('builtin_text_radio');
+    expect(preset?.builtin).toBe(true);
+    expect(preset?.entries.length).toBeGreaterThan(3);
+    expect(preset?.entries.some(entry => entry.markerKey === 'request')).toBe(true);
+  });
+
+  it('保存用户预设会写入设置并激活', () => {
+    const saved = saveTextPreset({
+      id: 'text_preset_edit',
+      name: '我的稿',
+      builtin: false,
+      output: 'json',
+      entries: [
+        {
+          id: 'rule',
+          name: '规则',
+          enabled: true,
+          role: 'system',
+          kind: 'text',
+          content: '写一段雨夜。',
+        },
+      ],
+    });
+    expect(saved.id).toBe('text_preset_edit');
+    expect(saved.builtin).toBe(false);
+    expect(state.textGen.activePresetId).toBe('text_preset_edit');
+    expect((state.textGen.presets as Array<{ name: string }>)[0]?.name).toBe('我的稿');
+  });
+
+  it('新建的预设不是内置，且不会被当成可删除的内置预设', () => {
+    const created = createTextPreset('新预设', 'builtin_text_radio');
+    expect(created.builtin).toBe(false);
+    expect(created.id).not.toBe('builtin_text_radio');
+    expect(deleteTextPreset(created.id)).toBe(true);
+    expect(getTextPreset(created.id)).toBeNull();
+  });
+
+  it('内置预设不能删除，但可以重置', () => {
+    expect(deleteTextPreset('builtin_text_radio')).toBe(false);
+    const restored = resetTextPreset('builtin_text_radio');
+    expect(restored?.builtin).toBe(true);
+    expect(restored?.entries.some(entry => entry.markerKey === 'request')).toBe(true);
   });
 });

@@ -47,7 +47,9 @@ const api = globalThis.STBaiBaiImage;
 console.log(api.apiVersion);     // 1
 console.log(api.pluginVersion);  // 柏宝绘插件版本
 console.log(api.capabilities);
-// { globalApi: true, characterLibrary: true, generate: true, saveToGallery: true, events: true }
+// { globalApi: true, characterLibrary: true, generate: true, saveToGallery: true,
+//   events: true, gallery: true, imageMeta: true, deleteImage: true,
+//   parsePrompt: true, recipe: true, regenerate: true, comicFloors: true, textGen: true }
 ```
 
 ## 读角色库
@@ -361,6 +363,26 @@ const result = await api.generateFromRecipe({
 - 进度回调多一个 `tagging` 阶段，以及可选的 `page/pages`；
 - 图片默认落盘（`save: true`），侧写由柏宝绘照常写。
 
+### 从现成文字出图（0.6.0）
+
+`floors` 换成一段文字即可；预设、画师串、清洗、出图、落盘完全不变：
+
+```js
+const result = await api.generateFromRecipe({
+  text: '雨敲在便利店的玻璃上。林夏说：你终于接了。',
+  presetId: presets[0].id,
+  minPages: 2,
+  maxPages: 3,
+  size: 'landscape',
+  group: '留声_雨夜来电',
+  anchorFloor: 49,   // 可选：角色库/世界书的锚点楼，缺省当前最后一楼
+});
+```
+
+- `text` 与 `floors` 二选一；给了 `text` 就不读楼层。
+- 文字稿出图时 `minPages` / `maxPages` 可以大于 1（单图预设也可一次出 2–3 张）。
+- 返回的 `pages[].position` 与 `plan.pages[].position` 是对应正文的 P 编号，调用方可用它把图绑回段落。
+
 ### 逐页生成与续画（0.4.3）
 
 ```js
@@ -398,6 +420,67 @@ const page = await api.regeneratePage({
 它读这张图的侧写，把原 tag（含 `<comic>` 分镜与角色）原样复用，只换画师串/种子/画幅。
 **不会重跑 AI 写 tag**，所以“同一套提示词换画风”不会把提示词改掉。
 `width` / `height` 同样可覆盖尺寸（画卷重画时传同一组固定尺寸）。
+
+## 文字预设与生成文稿（0.6.0）
+
+除了图片 tag 预设，柏宝绘还维护一套「文字预设」：用同一套条目编辑器，生成可朗读的短篇文稿。
+提示词在「设置 → 自定义提示词 → 管理文字预设」里编辑；条目仍支持 text / marker / variant。
+
+```js
+const api = globalThis.STBaiBaiImage;
+
+const presets = api.listTextPresets();
+// [{ id, name, builtin, output: 'json' | 'text' }]
+
+const result = await api.generateText({
+  presetId: presets[0].id,
+  brief: '雨夜，便利店，两个人，十分钟',
+  seed: 4821,
+  channel: 'sub',        // 'sub' = 柏宝绘副 API（默认）；'main' = 酒馆主 API
+});
+
+console.log(result.text);     // 模型返回的原始文本；json 预设由调用方解析
+console.log(result.channel);  // 'sub' | 'main'
+console.log(result.model);    // 副 API 的模型名；主 API 为空串
+```
+
+行为约定：
+
+- 上下文（角色卡 / 用户人设 / 世界书 / 最近楼层 / 柏宝书记忆）由柏宝绘按文字预设里的 marker 条目拼；
+- **不写聊天记录、不改正文**；
+- 默认走副 API；没配副 API 时抛 `not_configured`，不会静默改用贵的主 API；
+- `channel: 'main'` 走酒馆的 `generateRaw`，只借模型，不套聊天预设的状态栏 / 世界书；
+- 文稿 JSON 的解析与校验由调用方负责（柏宝绘只负责生成）。
+
+### 在自己的界面里编辑文字预设（0.6.0）
+
+第三方不必跳回柏宝绘的设置页，可以读条目、改完再写回：
+
+```js
+const preset = api.getTextPreset('builtin_text_radio');
+// { id, name, builtin, output, active, entries: [...] }
+
+preset.name = '我的深夜电台';
+preset.entries.push({
+  id: 'custom_1',
+  name: '自定义规则',
+  enabled: true,
+  role: 'system',
+  kind: 'text',
+  content: '每段不超过 3 句。',
+  builtin: false,
+});
+api.saveTextPreset(preset, { activate: true });
+
+const created = api.createTextPreset('新的文字预设', 'builtin_text_radio');
+api.deleteTextPreset(created.id);           // 内置 id 返回 false
+const restored = api.resetTextPreset('builtin_text_radio');
+```
+
+- `entries` 与柏宝绘内部的 `PromptEntry` 同构：`text / marker / variant` 三种；
+- `saveTextPreset` 会归一化条目并写回柏宝绘设置（跨设备同步），`activate` 默认 `true`；
+- 只有官方内置 id 不能删除；自定义预设的 id 由 `createTextPreset` 生成；
+- 返回值都是深拷贝，改返回值不会影响柏宝绘的设置。
 
 ## 读漫画楼层（0.5.9）
 
@@ -479,6 +562,19 @@ interface STBaiBaiImageApi {
   generate(request: GenerateRequest, options?: GenerateOptions): Promise<GenerateResult>;
   listPromptPresets(): PublicPromptPreset[];
   listArtists(): PublicArtistPreset[];
+  listTextPresets(): PublicTextPromptPreset[];
+  generateText(
+    request: PublicGenerateTextRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<PublicGenerateTextResult>;
+  getTextPreset(id: string): PublicTextPromptPresetDetail | null;
+  saveTextPreset(
+    preset: PublicTextPromptPresetDetail,
+    options?: { activate?: boolean },
+  ): PublicTextPromptPresetDetail;
+  createTextPreset(name?: string, baseId?: string): PublicTextPromptPresetDetail;
+  deleteTextPreset(id: string): boolean;
+  resetTextPreset(id: string): PublicTextPromptPresetDetail | null;
   generateFromRecipe(request: PublicRecipeRequest, options?: GenerateOptions): Promise<PublicRecipeResult>;
   regeneratePage(request: PublicRegenerateRequest, options?: GenerateOptions): Promise<PublicRecipePage>;
   listComicFloors(): PublicComicFloorList;

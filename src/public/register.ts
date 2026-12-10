@@ -17,6 +17,13 @@ import {
 } from './api';
 import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
 import { generateText, listTextPresets } from './text';
+import {
+  createTextPreset,
+  deleteTextPreset,
+  getTextPreset,
+  resetTextPreset,
+  saveTextPreset,
+} from './text';
 import { regeneratePage } from './regenerate';
 import { getComicFloor, listComicFloors } from './comic';
 import {
@@ -30,6 +37,7 @@ import {
   type PublicRecipeRequest,
   type PublicRegenerateRequest,
   type PublicGenerateTextRequest,
+  type PublicTextPromptPresetDetail,
   type STBaiBaiImageApi,
 } from './types';
 
@@ -135,6 +143,14 @@ function createApi(): STBaiBaiImageApi {
     listTextPresets: () => listTextPresets(),
     generateText: (request: PublicGenerateTextRequest, options?: { signal?: AbortSignal }) =>
       generateText(request, options),
+    getTextPreset: (id: string) => getTextPreset(id),
+    saveTextPreset: (
+      preset: PublicTextPromptPresetDetail,
+      options?: { activate?: boolean },
+    ) => saveTextPreset(preset, options),
+    createTextPreset: (name?: string, baseId?: string) => createTextPreset(name, baseId),
+    deleteTextPreset: (id: string) => deleteTextPreset(id),
+    resetTextPreset: (id: string) => resetTextPreset(id),
     generateFromRecipe: (request: PublicRecipeRequest, options?: GenerateOptions) =>
       generateFromRecipe(request, options),
     regeneratePage: (request: PublicRegenerateRequest, options?: GenerateOptions) =>

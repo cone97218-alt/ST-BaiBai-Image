@@ -325,7 +325,7 @@ export interface PublicArtistPreset {
 
 /* —— 文字预设（留声稿）：给第三方生成可朗读短篇 —— */
 
-/** 一套文字预设的只读摘要。不给 entries 正文：第三方不需要改用户预设。 */
+/** 一套文字预设的只读摘要。不给 entries 正文：第三方用 getTextPreset 单独取。 */
 export interface PublicTextPromptPreset {
   id: string;
   name: string;
@@ -333,6 +333,28 @@ export interface PublicTextPromptPreset {
   builtin: boolean;
   /** 期望输出：json = 结构化文稿；text = 纯文本。 */
   output: 'json' | 'text';
+  /** 是否是当前激活的文字预设。 */
+  active?: boolean;
+}
+
+/** 文字预设的条目（与柏宝绘内部的 PromptEntry 同构，深拷贝出来）。 */
+export interface PublicTextPromptEntry {
+  id: string;
+  name: string;
+  enabled: boolean;
+  role: 'system' | 'user' | 'assistant';
+  kind: 'text' | 'marker' | 'variant';
+  builtin?: boolean;
+  content?: string;
+  markerKey?: string;
+  variantKey?: string;
+  activeVariantId?: string;
+  variants?: Array<{ id: string; label: string; content: string }>;
+}
+
+/** 带条目的文字预设详情；编辑时用这份。 */
+export interface PublicTextPromptPresetDetail extends PublicTextPromptPreset {
+  entries: PublicTextPromptEntry[];
 }
 
 export interface PublicGenerateTextRequest {
@@ -582,6 +604,19 @@ export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三
     request: PublicGenerateTextRequest,
     options?: { signal?: AbortSignal },
   ): Promise<PublicGenerateTextResult>;
+  /** 读一套文字预设的完整条目，用于第三方在自己的界面里编辑。 */
+  getTextPreset(id: string): PublicTextPromptPresetDetail | null;
+  /** 保存一套文字预设；返回归一化后的结果。`activate` 默认 true。 */
+  saveTextPreset(
+    preset: PublicTextPromptPresetDetail,
+    options?: { activate?: boolean },
+  ): PublicTextPromptPresetDetail;
+  /** 新建一套文字预设；baseId 缺省用第一条内置预设。 */
+  createTextPreset(name?: string, baseId?: string): PublicTextPromptPresetDetail;
+  /** 删除用户预设；内置预设返回 false。 */
+  deleteTextPreset(id: string): boolean;
+  /** 把内置预设恢复出厂条目；返回恢复后的详情。 */
+  resetTextPreset(id: string): PublicTextPromptPresetDetail | null;
   /**
    * 按“预设 + 画师串”对指定楼层跑一次完整生成：
    * 读正文/角色库 → 用预设写 tag → 用画师串出图 → 落盘写侧写。

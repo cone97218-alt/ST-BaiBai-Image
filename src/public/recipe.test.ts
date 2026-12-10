@@ -201,6 +201,30 @@ describe('画卷公开接口', () => {
     expect(result.plan?.pages).toHaveLength(3);
   });
 
+  it('接受一段现成文字，一次出多张并带回 P 位置', async () => {
+    vi.mocked(parseImagePlan).mockReturnValue({
+      images: [
+        { position: 'P1', sourceLine: 0, tag: '1girl, rain', nl: '', negative: '', characters: [], size: 'landscape' },
+        { position: 'P2', sourceLine: 1, tag: 'store, night', nl: '', negative: '', characters: [], size: 'landscape' },
+      ],
+      changes: [],
+    });
+
+    const result = await generateFromRecipe({
+      text: '雨敲在窗上。\n林夏说：你终于接了。',
+      presetId: BUILTIN_NAI_SINGLE_PRESET.id,
+      minPages: 2,
+      maxPages: 2,
+      anchorFloor: 0,
+    });
+
+    expect(parseImagePlan).toHaveBeenCalledWith(expect.any(String), expect.any(Array), 2, 2);
+    expect(result.pages).toHaveLength(2);
+    expect(result.pages[0].position).toBe('P1');
+    expect(result.plan?.pages[0].position).toBe('P1');
+    expect(result.plan?.pages[1].position).toBe('P2');
+  });
+
   it('中途失败时保留已画页，不再清理落盘文件', async () => {
     vi.mocked(generateImage)
       .mockResolvedValueOnce({

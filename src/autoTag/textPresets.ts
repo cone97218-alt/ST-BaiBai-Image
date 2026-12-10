@@ -180,11 +180,10 @@ export function normalizeTextPromptPresets(
       const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim() : `text_preset_${Date.now()}_${i}`;
       const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim() : `文字预设 ${i + 1}`;
       const entries: PromptEntry[] = [];
-      if (Array.isArray(o.entries)) {
-        for (let j = 0; j < o.entries.length; j += 1) {
-          const entry = normalizePromptEntry(o.entries[j], j);
-          if (entry) entries.push(entry);
-        }
+      if (!Array.isArray(o.entries)) continue;
+      for (let j = 0; j < o.entries.length; j += 1) {
+        const entry = normalizePromptEntry(o.entries[j], j);
+        if (entry) entries.push(entry);
       }
       presets.push({
         id,

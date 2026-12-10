@@ -252,7 +252,11 @@ function askResetPreset() {
 function confirmResetPreset() {
   confirmResetPresetOpen.value = false;
   if (scope.value === 'text') {
-    const source = BUILTIN_TEXT_PRESETS.find(p => p.id === currentPreset.value.id) ?? BUILTIN_TEXT_PRESETS[0];
+    const source = BUILTIN_TEXT_PRESETS.find(p => p.id === currentPreset.value.id);
+    if (!source) {
+      toastr.info('自定义文字预设没有出厂默认；需要回到内置模板请新建一个', '文字预设');
+      return;
+    }
     currentPreset.value.entries = JSON.parse(JSON.stringify(source.entries)) as PromptEntry[];
     toastr.success('已恢复为初始默认条目与内容', '文字预设');
     return;
