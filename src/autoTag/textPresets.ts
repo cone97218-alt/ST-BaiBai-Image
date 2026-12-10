@@ -26,8 +26,15 @@ export interface TextPromptPreset {
   entries: PromptEntry[];
 }
 
-/** 文字预设可用的插槽：角色卡 / 用户描述 / 世界书 / 历史上下文 / 目标正文。 */
-export const TEXT_MARKER_KEYS = ['charCard', 'persona', 'worldInfo', 'history', 'target'] as const;
+/** 文字预设可用的插槽：角色卡 / 用户描述 / 世界书 / 历史上下文 / 最近正文 / 本级要求。 */
+export const TEXT_MARKER_KEYS = [
+  'charCard',
+  'persona',
+  'worldInfo',
+  'library',
+  'history',
+  'target',
+] as const;
 export type TextMarkerKey = (typeof TEXT_MARKER_KEYS)[number];
 
 function textEntry(id: string, name: string, role: PromptEntry['role'], content: string): PromptEntry {
@@ -87,8 +94,9 @@ function buildTextPreset(
       markerEntry('charCard', '角色卡设定', 'charCard'),
       markerEntry('persona', '用户角色描述', 'persona'),
       markerEntry('worldInfo', '世界书', 'worldInfo'),
-      markerEntry('history', '历史上下文', 'history'),
-      markerEntry('target', '目标正文', 'target'),
+      markerEntry('library', '历史上下文', 'library'),
+      markerEntry('history', '最近正文', 'history'),
+      markerEntry('target', '本级要求', 'target'),
     ].map(entry => ({ ...entry, builtin: true })),
   };
 }

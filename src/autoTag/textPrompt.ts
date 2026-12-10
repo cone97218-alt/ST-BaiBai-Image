@@ -1,5 +1,5 @@
 import type { ChatMsg } from '@/api/client';
-import { readBookMemory } from './bookMemory';
+import { readBookHistory } from './bookHistory';
 import { cleanHistoryText } from './clean';
 import {
   buildCharCardSystem,
@@ -74,17 +74,12 @@ export async function buildTextMessages(
     Promise.resolve(fetchUserPersona(context)),
   ]);
 
-  let memory: ReturnType<typeof readBookMemory> = null;
-  try {
-    memory = readBookMemory(anchorFloor, sourceText, context.name1);
-  } catch (error) {
-    console.warn('[柏宝绘] 文字预设读取柏宝书记忆失败（已忽略）', error);
-  }
+  const bookHistory = readBookHistory(anchorFloor);
 
   const previous = scanFloors
     .map(
       floor =>
-        `--- 上下文｜${roleLabel(context, floor)} ---\n${cleanHistoryText(
+        `--- 最近正文｜${roleLabel(context, floor)} ---\n${cleanHistoryText(
           context.chat[floor]?.mes ?? '',
           settings.excludes.customStripTags,
         )}`,
@@ -92,9 +87,9 @@ export async function buildTextMessages(
     .join('\n\n');
 
   const requestBlock = [
-    '--- 目标正文｜本次需求 ---',
+    '--- 本级要求｜本次输入 ---',
     brief || '没有额外要求：按预设的体裁和语气，自行选一个具体的场景写。',
-    `随机种子：${seed}（同一个种子更容易得到相近的场景与人物关系；换个种子就换一套）`,
+    `随机种子：${seed}（只影响模板留白处的随机发挥；如果角色、历史和要求已经很具体，优先沿用，不要为了种子硬改设定）`,
     '只输出契约要求的内容，不要解释、不要自我评价、不要重复这段任务说明。',
   ].join('\n');
 
@@ -134,13 +129,17 @@ export async function buildTextMessages(
         if (worldInfo) content = buildWorldInfoSystem(worldInfo);
         break;
       case 'history':
-        if (previous) content = `--- 最近剧情（只作语感与人物关系参考，不要照抄） ---\n${previous}`;
+        if (previous) {
+          content = `--- 最近正文（含当前最新一条；只作剧情衔接与语感参考，不要照抄） ---\n${previous}`;
+        }
         break;
       case 'library':
-        if (memory?.text) content = `--- 柏宝书角色参考 ---\n${memory.text}`;
+        if (bookHistory) {
+          content = `--- 历史上下文（柏宝书压缩摘要，只读参考） ---\n${bookHistory}`;
+        }
         break;
       case 'target':
-        // 目标正文 = 这次新建页输入的临时需求 + 随机种子，不是最近剧情。
+        // 本级要求 = 这次新建页输入的临时需求 + 随机种子，不是最近正文。
         content = requestBlock;
         break;
       case 'request':
