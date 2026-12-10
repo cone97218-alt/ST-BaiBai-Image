@@ -46,8 +46,52 @@ describe('promptPresets', () => {
     expect(resolved.id).toBe(BUILTIN_NAI_SINGLE_PRESET.id);
   });
 
-  it('creates and clones presets properly', () => {
-    const p1 = newPromptPreset('新漫画', 'nai', 'comic');
+  describe('镜头视角（cameraPov）内置变体', () => {
+    it('sits in both NAI presets, defaults to off, and is independent from panelStyle', () => {
+      for (const preset of [BUILTIN_NAI_SINGLE_PRESET, BUILTIN_NAI_COMIC_PRESET]) {
+        const entry = preset.entries.find(item => item.id === 'cameraPov');
+        expect(entry).toBeTruthy();
+        expect(entry!.kind).toBe('variant');
+        expect(entry!.activeVariantId).toBe('off');
+        // 默认选项内容为空 → 不启用时完全不占消息位
+        expect(entry!.variants?.find(v => v.id === 'off')?.content).toBe('');
+        expect(entry!.variants?.find(v => v.id === 'firstPerson')?.content).toContain('第一人称');
+      }
+      // 必须是**独立条目**：漫画预设里的分镜风格仍然在，两者没有互斥关系
+      expect(BUILTIN_NAI_COMIC_PRESET.entries.some(item => item.variantKey === 'panelStyle')).toBe(true);
+      // 漫画预设里它紧跟分镜风格（版式 → 视角 → 留白）
+      const comicIds = BUILTIN_NAI_COMIC_PRESET.entries.map(item => item.id);
+      expect(comicIds.indexOf('cameraPov')).toBe(comicIds.indexOf('panelStyle') + 1);
+      // 单图预设里它压在任务契约之前
+      const singleIds = BUILTIN_NAI_SINGLE_PRESET.entries.map(item => item.id);
+      expect(singleIds.indexOf('cameraPov')).toBe(singleIds.indexOf('contract') - 1);
+    });
+
+    it('backfills a saved builtin preset that predates the entry, exactly once', () => {
+      const saved = clonePromptPreset(BUILTIN_NAI_COMIC_PRESET, '官方漫画旧存档');
+      saved.id = BUILTIN_NAI_COMIC_PRESET.id; // 存档副本沿用内置 id
+      saved.entries = saved.entries.filter(item => item.id !== 'cameraPov');
+
+      const once = normalizePromptPresets([saved], saved.id, 'nai', true);
+      const stored = once.presets.find(p => p.id === saved.id)!;
+      expect(stored.entries.filter(item => item.id === 'cameraPov')).toHaveLength(1);
+
+      // 再跑一遍不重复插入（每次加载都会跑）
+      const twice = normalizePromptPresets(once.presets, saved.id, 'nai', true);
+      const again = twice.presets.find(p => p.id === saved.id)!;
+      expect(again.entries.filter(item => item.id === 'cameraPov')).toHaveLength(1);
+    });
+
+    it('leaves user presets alone', () => {
+      const custom = newPromptPreset('我的漫画', 'nai', 'comic');
+      custom.entries = custom.entries.filter(item => item.id !== 'cameraPov');
+      const { presets } = normalizePromptPresets([custom], custom.id, 'nai', true);
+      const stored = presets.find(p => p.id === custom.id)!;
+      expect(stored.entries.some(item => item.id === 'cameraPov')).toBe(false);
+    });
+  });
+
+  it('creates and clones presets properly', () => {    const p1 = newPromptPreset('新漫画', 'nai', 'comic');
     expect(p1.backend).toBe('nai');
     expect(p1.mode).toBe('comic');
     expect(p1.entries.length).toBeGreaterThan(5);

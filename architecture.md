@@ -252,6 +252,22 @@ runForFloor(floor, opts)
 全部可编辑提示词(破限/规范/思维链)在 `state/settings.ts` 有内置默认常量
 (`DEFAULT_*_PROMPT`/`DEFAULT_*_SPEC`),留空回落默认 —— 改默认提示词内容先看这里。
 
+**提示词预设与变体条目(`autoTag/promptPresets.ts`)**:预设 = 有序条目流,条目分三种——
+`text`(一段常驻文本)、`marker`(动态插槽)、`variant`(一条背后多套**互斥**内容,只有
+`activeVariantId` 那套进请求)。变体的粒度是**条目**,不是条目里的选项:不同条目之间是并列的,
+所以「分镜风格(版式)」与「镜头视角(第一人称)」能同时生效,这也是 `cameraPov` 做成独立条目
+而不是塞进 `panelStyle` 当第 6 个选项的原因。
+
+⚠ **内置预设一旦被打开过就会以快照存进 extension_settings**,新版本往内置预设里加条目,
+老用户那份快照里没有它。故 `normalizePromptPresets` 末尾有 `ensureBuiltinVariantEntries`:
+按内置 id 判断、缺 `cameraPov` 才插(漫画插在 `panelStyle` 之后、单图插在 `contract` 之前),
+已存在就跳过 —— 幂等,每次加载都安全。用户克隆出来的副本不动(要不要跟随由用户决定)。
+新增内置条目时**必须**在这张补丁表里登记,否则只有全新安装能看到。
+
+预设管理器(`pages/settings/PromptManager.vue`)是全屏弹窗:顶栏可折叠(折叠状态存 localStorage,
+不进扩展设置),折叠后只留「预设名 + 启用条数」摘要;编辑框自动增高、Tab 插两空格。
+官方**条目**锁结构(不可删、不可改变体选项),但用户自己加的条目在官方预设里也能自由编辑。
+
 ⚠ **设置页只暴露两对规范/思维链:ComfyUI 与 NAI**,后者存在 `naiV5Spec` / `naiV5Thinking`
 (键名带 V5 是历史命名,内容对 4.5 同样适用,面板标签已改成不提代数的「NAI 规范/思维链」)。
 另有 `naiSpec` / `naiThinking` 是 4.5 以下的单串 tag 版本,随旧模型下线(见 §6 `NAI_MODELS`)

@@ -64,6 +64,64 @@ export interface PromptPreset {
 
 /* ================== 三套内置预设定义 ================== */
 
+/**
+ * 「镜头视角」变体：默认不启用，选「第一人称凝视」才把这段拼进请求。
+ *
+ * 这是**独立于分镜风格**的一条变体——分镜风格管的是格线怎么切、节奏多快，
+ * 这一段管的是「镜头是谁的眼睛、谁的正脸可以出现」。两件事正交，所以做成两条
+ * 并列的变体条目，而不是塞进 panelStyle 里当第 6 个选项（那样就和热血/本子互斥了）。
+ */
+export const CAMERA_POV_PROMPT = `[视角：第一人称镜头与局部身体锚定]
+本段只决定「镜头是谁的眼睛、谁的正脸可以出现」，不改变当前分镜风格（格线怎么切）与留白规则。
+
+【称呼】
+一律用 user 指玩家主角、char 指当前角色本人，不写具体人名；指代人物写 TA。
+
+【启用判据】
+1. 只在正文明确「谁在看」时启用：第一人称叙述、单向注视、近身压迫、隔着人群对望、被抱住时仰视对方。
+2. 镜头人默认是 user；正文写明是 char 的视角（「TA 看着 TA」，且后一句写的是被看者的所知所感）时，镜头人换成 char。
+3. 每次出图只判定一次，整张图（漫画为整页）内不换人。第三人称旁观、群像、全景交代不启用，按普通构图写。
+
+【无接触：只画被看的那一个】
+1. 人数词只数被看者一人（1girl, solo / 1boy, solo），写在整图 tag（漫画为 page.base）。
+2. 镜头人不入画：不计人数、不建角色槽、不写 TA 的任何部位与衣着——哪怕正文说 TA 就在对面。
+3. 被看者视线必须对着镜头：镜头平视用 looking at viewer，镜头偏高用 looking up，偏低用 looking down；表情必须是标准 Danbooru 词。
+
+【有接触：被看者全貌 + 镜头人局部块】
+1. 人数如实写两人：1girl, 1boy / 2boys, yaoi / 2girls, yuri，写在整图 tag（漫画为 page.base）。
+2. 角色槽第一位放被看者：固定外貌、当前衣着、表情、视线、动作写全。
+3. 角色槽第二位放镜头人，只写真正入画的部分，五条必须照做：
+   - 主体词 + faceless female / faceless male + head out of frame，三个缺一不可；
+   - 可见部位的可辨识特征写全：手型与手指、手臂线条、纹身 / 疤 / 痣、戒指 / 手表 / 手套 / 美甲、袖口与衣物当前状态（rolled up sleeves, unbuttoned cuff, bare forearm）；
+   - 肤色只在晒黑或深肤色时写 tan / dark skin；发色发型只在头发入画时才写，头在框外就一个字都不写；
+   - 表情、视线、眼睛允许省略——这是对「每位角色必须写表情与视线」的唯一例外，前提是该块已写 head out of frame；
+   - 动作归属用 source# / target# 标清（source#waist grab / target#hand on cheek），该块 negative 里排除对方的脸与表情：face, eyes, facial expression, smile, blush（确实露出一小部分脸时才删掉对应词）。
+4. 机位按接触面积选：
+   - 手、下巴、脸颊这类小面积接触：可以用 from above、pov hands 一类第一人称词；
+   - 骑乘、压制、抱起来、压在地面这类全身接触：不要硬套第一人称，改用 from above + 斜俯或侧俯的电影机位，被看者的完整正脸留在第一位，镜头人只给背影、腰臀或大腿。
+5. 角色名只写在 characters[].name（漫画为 character_id），tag 与 nl 里一律不出现人名——写进画面描述会被画成画面里的小字。
+
+【兜底】
+正文看不出谁在看、或两人只是并排站着：整段不生效，按普通双人构图写，两人都要有完整外貌、表情与视线。`;
+
+/** 「镜头视角」条目的出厂形态（两套预设各要一份独立实例，故用工厂）。 */
+export function cameraPovEntry(): PromptEntry {
+  return {
+    id: 'cameraPov',
+    name: '镜头视角',
+    enabled: true,
+    role: 'system',
+    kind: 'variant',
+    builtin: true,
+    variantKey: 'cameraPov',
+    activeVariantId: 'off',
+    variants: [
+      { id: 'off', label: '不启用', content: '' },
+      { id: 'firstPerson', label: '第一人称凝视', content: CAMERA_POV_PROMPT },
+    ],
+  };
+}
+
 export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
   id: 'builtin_nai_single',
   name: 'NAI 单图标准预设',
@@ -116,6 +174,7 @@ export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
       builtin: true,
       content: DEFAULT_NAI_V5_SPEC,
     },
+    cameraPovEntry(),
     {
       id: 'contract',
       name: '任务契约与规则',
@@ -378,6 +437,7 @@ NSFW 成人全开模式（严格遵循 6 点精准标定准则）：
         },
       ],
     },
+    cameraPovEntry(),
     {
       id: 'gutterStyle',
       name: '留白风格',
@@ -774,6 +834,25 @@ export function migrateLegacyPrompts(
   return migrated;
 }
 
+/**
+ * 给**内置预设的存档副本**补齐后来新增的内置条目。
+ *
+ * 为什么必须补：内置预设只要被打开过一次，就会以快照形式写进 extension_settings，
+ * 之后新版本往内置预设里加条目，老用户那份快照里没有它——不补的话新功能永远不出现。
+ * 只处理官方预设 id；用户克隆出来的副本不动（要不要跟他自己的编辑走，由他决定）。
+ * 已经存在就跳过，所以每次加载都能安全地跑一遍。
+ */
+function ensureBuiltinVariantEntries(preset: PromptPreset): void {
+  if (!isBuiltinPromptPreset(preset.id)) return;
+  if (preset.entries.some(entry => entry.id === 'cameraPov')) return;
+  const entry = cameraPovEntry();
+  // 漫画：紧跟分镜风格（版式 → 视角 → 留白，一条流水线）；单图：压在任务契约之前。
+  const anchor = preset.id === 'builtin_nai_comic' ? 'panelStyle' : 'contract';
+  const at = preset.entries.findIndex(item => item.id === anchor);
+  if (at >= 0) preset.entries.splice(at + 1, 0, entry);
+  else preset.entries.push(entry);
+}
+
 export function normalizePromptPresets(
   rawPresets: unknown,
   activeId: unknown,
@@ -823,6 +902,9 @@ export function normalizePromptPresets(
     const migrated = migrateLegacyPrompts(legacyPrompts, backend);
     list.push(...migrated);
   }
+
+  // 内置预设的存档副本补齐新增内置条目（幂等）
+  for (const preset of list) ensureBuiltinVariantEntries(preset);
 
   const activePresetMap: Record<string, string> =
     rawActiveMap && typeof rawActiveMap === 'object' && !Array.isArray(rawActiveMap)

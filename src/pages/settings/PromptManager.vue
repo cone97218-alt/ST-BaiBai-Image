@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
@@ -233,7 +233,43 @@ function addCustomEntry() {
   };
   entries.push(entry);
   expandedEntries.value.add(newId);
-  toastr.info('已添加自定义条目，可输入提示词内容', '提示词条目');
+  toastr.info('已添加文本条目，可输入提示词内容', '提示词条目');
+  scrollEntryIntoView(newId);
+}
+
+/**
+ * 添加一条自定义**变体**条目：同一格里存多套互斥内容，可切换。
+ * 这是「镜头视角」那种玩法的通用出口——用户不必等作者内置，自己就能造。
+ */
+function addCustomVariantEntry() {
+  const entries = currentPreset.value.entries;
+  const newId = `custom_variant_${Date.now()}`;
+  const entry: PromptEntry = {
+    id: newId,
+    name: `自定义变体 ${entries.filter(e => !e.builtin && e.kind === 'variant').length + 1}`,
+    enabled: true,
+    role: 'system',
+    kind: 'variant',
+    builtin: false,
+    variantKey: newId,
+    activeVariantId: 'off',
+    variants: [
+      { id: 'off', label: '不启用', content: '' },
+      { id: 'alt', label: '备选一', content: '' },
+    ],
+  };
+  entries.push(entry);
+  expandedEntries.value.add(newId);
+  toastr.info('已添加变体条目：先在下拉里切换选项，再分别编辑每个选项的内容', '提示词条目');
+  scrollEntryIntoView(newId);
+}
+
+/** 新条目加在列表末尾，展开后滚过去，省得用户自己翻到底。 */
+function scrollEntryIntoView(id: string): void {
+  void nextTick(() => {
+    const el = document.querySelector<HTMLElement>(`[data-entry-id="${id}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
 }
 
 // 删除自定义条目
@@ -292,8 +328,9 @@ const editingVariantId = ref<string | null>(null);
 const editingVariantLabel = ref('');
 
 function startAddVariant(entry: PromptEntry) {
-  if (isBuiltin.value) {
-    toastr.warning('官方预设不可修改变体结构，请先点击顶部「克隆」新建自定义预设', '变体管理');
+  // 只有**官方内置条目**锁结构；用户在官方预设里自己加的条目照样能改
+  if (entry.builtin) {
+    toastr.warning('官方内置条目不可修改变体结构，请点「克隆」新建副本后再改', '变体管理');
     return;
   }
   addingVariantForId.value = entry.id;
@@ -320,8 +357,8 @@ function submitAddVariant(entry: PromptEntry) {
 }
 
 function startRenameVariant(entry: PromptEntry) {
-  if (isBuiltin.value) {
-    toastr.warning('官方预设不可修改变体名称，请先点击顶部「克隆」新建自定义预设', '变体管理');
+  if (entry.builtin) {
+    toastr.warning('官方内置条目不可修改变体名称，请点「克隆」新建副本后再改', '变体管理');
     return;
   }
   const v = entry.variants?.find(item => item.id === entry.activeVariantId);
@@ -340,8 +377,8 @@ function saveRenameVariant(entry: PromptEntry) {
 }
 
 function deleteActiveVariant(entry: PromptEntry) {
-  if (isBuiltin.value) {
-    toastr.warning('官方预设不可删除变体，请先点击顶部「克隆」新建自定义预设', '变体管理');
+  if (entry.builtin) {
+    toastr.warning('官方内置条目不可删除变体，请点「克隆」新建副本后再改', '变体管理');
     return;
   }
   if (!entry.variants || entry.variants.length <= 1) {
@@ -356,6 +393,48 @@ function deleteActiveVariant(entry: PromptEntry) {
     entry.activeVariantId = entry.variants[0].id;
     toastr.info(`已删除变体「${deletedName}」`, '变体管理');
   }
+}
+
+/* ============ 顶栏折叠：只记在本机，不进扩展设置 ============ */
+const TOOLBAR_KEY = 'bbi:pm-toolbar-collapsed';
+const toolbarCollapsed = ref(false);
+try {
+  toolbarCollapsed.value = localStorage.getItem(TOOLBAR_KEY) === '1';
+} catch {
+  /* 隐私模式禁用 localStorage 时保持展开 */
+}
+
+function toggleToolbar(): void {
+  toolbarCollapsed.value = !toolbarCollapsed.value;
+  try {
+    localStorage.setItem(TOOLBAR_KEY, toolbarCollapsed.value ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
+/* ============ 编辑区：自动增高 + Tab 缩进 ============ */
+
+/** 随内容长高（上限 1400px），避免长提示词只能在 6 行的小窗里滚。 */
+function autosizeTextarea(event: Event): void {
+  const el = event.target as HTMLTextAreaElement | null;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(Math.max(el.scrollHeight, 240), 1400)}px`;
+}
+
+/** Tab 插入两个空格而不是跳出输入框；Shift+Tab 不动（留给浏览器做焦点切换）。 */
+function onEditorKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || event.shiftKey) return;
+  const el = event.target as HTMLTextAreaElement | null;
+  if (!el) return;
+  event.preventDefault();
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? 0;
+  el.value = `${el.value.slice(0, start)}  ${el.value.slice(end)}`;
+  el.selectionStart = el.selectionEnd = start + 2;
+  // 让 v-model 拿到新值，同时触发一次自动增高
+  el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 const MARKER_NAMES: Record<PromptMarkerKey, string> = {
@@ -381,20 +460,34 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   <ModalMask :open="open" @close="close">
     <div class="bbi-modal bbi-pm-modal" role="dialog" aria-modal="true" aria-label="提示词预设管理器">
       <!-- 头部 -->
-      <header class="bbi-modal-head">
+      <header class="bbi-modal-head bbi-pm-head">
         <div class="bbi-pm-title-group">
           <span class="bbi-modal-title">提示词预设管理器</span>
           <span class="bbi-pm-mode-badge" :class="isComicMode ? 'is-comic' : 'is-single'">
             {{ currentBackend === 'nai' ? 'NAI' : 'ComfyUI' }} · {{ isComicMode ? '漫画模式' : '单图模式' }}
           </span>
+          <span v-if="toolbarCollapsed" class="bbi-pm-head-summary" :title="currentPreset.name">
+            {{ currentPreset.name }} · {{ currentPreset.entries.filter(e => e.enabled).length }}/{{ currentPreset.entries.length }} 启用
+          </span>
         </div>
-        <button class="bbi-icon-mini" type="button" title="关闭" @click="close">
-          <Icon name="close" />
-        </button>
+        <div class="bbi-pm-head-actions">
+          <button
+            class="bbi-icon-mini"
+            type="button"
+            :title="toolbarCollapsed ? '展开预设与操作区' : '收起预设与操作区，把空间留给条目'"
+            @click="toggleToolbar"
+          >
+            <Icon :name="toolbarCollapsed ? 'chevronDown' : 'chevronUp'" />
+          </button>
+          <button class="bbi-icon-mini" type="button" title="关闭" @click="close">
+            <Icon name="close" />
+          </button>
+        </div>
       </header>
 
-      <!-- 预设操作栏 -->
-      <div class="bbi-pm-preset-bar">
+      <div v-show="!toolbarCollapsed" class="bbi-pm-toolbar">
+        <!-- 预设操作栏 -->
+        <div class="bbi-pm-preset-bar">
         <div class="bbi-pm-preset-select-wrap">
           <span class="bbi-field-label">预设</span>
           <select
@@ -450,9 +543,10 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
         </template>
         <template v-else>
           <p class="bbi-field-hint bbi-pm-builtin-hint">
-            <Icon name="info" /> 当前为官方内置预设。可自由开关条目、调整顺序或编辑提示词内容；如需增加或删除条目，请点击「克隆」新建副本。
+            <Icon name="info" /> 当前为官方内置预设：官方条目可改内容与顺序，但不能删除或改动变体结构；需要大改请点「克隆」。你自己的文本/变体条目可以直接加在这套预设里。
           </p>
         </template>
+      </div>
       </div>
 
       <!-- 条目列表 -->
@@ -466,6 +560,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
           <li
             v-for="(entry, idx) in currentPreset.entries"
             :key="entry.id"
+            :data-entry-id="entry.id"
             class="bbi-pm-entry-card"
             :class="{ 'is-disabled': !entry.enabled, 'is-expanded': expandedEntries.has(entry.id) }"
           >
@@ -585,10 +680,16 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
                   <textarea
                     v-model="entry.content"
                     class="bbi-input bbi-pm-textarea"
-                    rows="6"
+                    rows="10"
                     placeholder="输入提示词文本..."
                     spellcheck="false"
+                    @input="autosizeTextarea"
+                    @keydown="onEditorKeydown"
                   ></textarea>
+                  <div class="bbi-pm-editor-meta">
+                    <span>{{ (entry.content ?? '').length }} 字</span>
+                    <span>Tab 缩进 · 拖右下角可调高</span>
+                  </div>
                 </div>
 
                 <!-- 宏插入工具栏 -->
@@ -689,9 +790,16 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
                   <textarea
                     v-model="entry.variants.find(v => v.id === entry.activeVariantId)!.content"
                     class="bbi-input bbi-pm-textarea"
-                    rows="5"
+                    rows="10"
                     spellcheck="false"
+                    placeholder="这个选项生效时发送的内容；留空 = 该选项不占消息位"
+                    @input="autosizeTextarea"
+                    @keydown="onEditorKeydown"
                   ></textarea>
+                  <div class="bbi-pm-editor-meta">
+                    <span>{{ (entry.variants.find(v => v.id === entry.activeVariantId)?.content ?? '').length }} 字</span>
+                    <span>Tab 缩进 · 留空表示该选项不发送任何内容</span>
+                  </div>
                 </div>
               </template>
 
@@ -714,8 +822,14 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
         <!-- 添加条目按钮 -->
         <div class="bbi-pm-add-bar">
           <button class="bbi-btn bbi-btn-primary" type="button" @click="addCustomEntry">
-            <Icon name="plus" /> 添加自定义提示词条目
+            <Icon name="plus" /> 添加文本条目
           </button>
+          <button class="bbi-btn" type="button" title="一条条目里存多套互斥内容，可随时切换" @click="addCustomVariantEntry">
+            <Icon name="plus" /> 添加变体条目
+          </button>
+          <span class="bbi-pm-add-hint">
+            文本条目常驻生效；变体条目只有当前选中项生效，适合做「开关型」规则。
+          </span>
         </div>
       </div>
     </div>
@@ -748,9 +862,44 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 <style scoped>
 .bbi-pm-modal {
-  width: 95vw;
-  max-width: 820px;
-  max-height: 88vh;
+  /* 全屏化：提示词编辑是重度文本操作，把版面几乎都给内容 */
+  width: min(1440px, 98vw);
+  max-width: 98vw;
+  height: 94vh;
+  height: 94dvh;
+  max-height: 94vh;
+  max-height: 94dvh;
+  /* 盖掉基础弹窗的 18px 内边距与 14px 间距：顶部区自己带内边距，列表自己滚动 */
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.bbi-pm-head {
+  flex: none;
+}
+
+.bbi-pm-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.bbi-pm-head-summary {
+  min-width: 0;
+  max-width: 46vw;
+  font-size: 11.5px;
+  color: var(--bbi-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bbi-pm-toolbar {
+  flex: none;
   display: flex;
   flex-direction: column;
 }
@@ -836,6 +985,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 .bbi-pm-list-container {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px;
   display: flex;
@@ -1052,10 +1202,22 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 .bbi-pm-textarea {
   width: 100%;
+  min-height: 260px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.62;
   resize: vertical;
+}
+
+.bbi-pm-editor-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--bbi-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .bbi-pm-macros-bar {
@@ -1092,18 +1254,30 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
 .bbi-pm-add-bar {
   display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 8px 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 2px;
+}
+
+.bbi-pm-add-hint {
+  font-size: 10.5px;
+  color: var(--bbi-text-muted);
 }
 
 @media (max-width: 640px) {
   /* 弹窗占满/贴边，最大化手机屏幕利用率 */
   .bbi-pm-modal {
-    width: 98vw;
-    max-width: 98vw;
-    height: 94vh;
-    max-height: 94vh;
+    width: 99vw;
+    max-width: 99vw;
+    height: 96vh;
+    max-height: 96vh;
     margin: 0 auto;
+  }
+
+  .bbi-pm-textarea {
+    min-height: 200px;
   }
 
   .bbi-modal-head {
