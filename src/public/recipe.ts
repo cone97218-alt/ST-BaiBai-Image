@@ -26,6 +26,7 @@ import {
   type PublicArtistPreset,
   type PublicPromptPreset,
   type PublicRecipePage,
+  type PublicRecipePlan,
   type PublicRecipeRequest,
   type PublicRecipeResult,
 } from './types';
@@ -220,6 +221,48 @@ async function writePlan(
   );
 }
 
+/** 公开计划 → 内部插画计划；只保留渲染用得上的字段。 */
+function planFromPublic(plan: PublicRecipePlan): ImagePlan {
+  const pages = Array.isArray(plan?.pages) ? plan.pages : [];
+  return {
+    images: pages
+      .map((page): ImageInsertion => ({
+        position: '',
+        sourceLine: 0,
+        tag: String(page?.tag || '').trim(),
+        nl: typeof page?.nl === 'string' ? page.nl : '',
+        negative: typeof page?.negative === 'string' ? page.negative : '',
+        characters: Array.isArray(page?.characters)
+          ? page.characters
+              .map((character) => ({
+                name: String(character?.name || ''),
+                tag: String(character?.tag || ''),
+                nl: String(character?.nl || ''),
+              }))
+              .filter((character) => character.name || character.tag)
+          : [],
+        comic: page?.comic as ImageInsertion['comic'],
+        size: normalizeOrientation(page?.size),
+      }))
+      .filter((page) => page.tag),
+    changes: [],
+  };
+}
+
+/** 内部计划 → 可 JSON 存储的公开计划。 */
+function planToPublic(pages: ImageInsertion[]): PublicRecipePlan {
+  return {
+    pages: pages.map((page) => ({
+      tag: page.tag,
+      nl: page.nl,
+      negative: page.negative,
+      characters: page.characters.map((character) => ({ ...character })),
+      comic: page.comic,
+      size: page.size,
+    })),
+  };
+}
+
 /** 公开接口的自定义尺寸：必须成对给正整数；合法性再交给各后端校验。 */
 function requestedSize(width: unknown, height: unknown): { width: number; height: number } | null {
   if (width == null && height == null) return null;
@@ -330,26 +373,36 @@ export async function generateFromRecipe(
       ? parseComicPlan(raw, target.prepared.segments, minPages, maxPages)
       : parseImagePlan(raw, target.prepared.segments, 1, 1);
 
-  const plan = await writePlan(
-    messages,
-    signal,
-    `画卷（${floorLabel(floors)}）`,
-    parse,
-  );
+  // 给了 plan 就跳过 LLM：续画/失败重来时不再消耗一次分镜生成。
+  const resumed = request.plan ? planFromPublic(request.plan) : null;
+  const plan =
+    resumed ??
+    (await writePlan(
+      messages,
+      signal,
+      `画卷（${floorLabel(floors)}）`,
+      parse,
+    ));
   throwIfAborted(signal);
 
-  const insertions: ImageInsertion[] = plan.images.slice(0, maxPages);
+  const insertions: ImageInsertion[] = resumed ? plan.images : plan.images.slice(0, maxPages);
   if (!insertions.length) {
     throw publicError('backend_error', 'AI 没有选出可绘制的画面');
   }
+  const startIndex = resumed
+    ? Math.min(insertions.length, Math.max(0, Math.floor(Number(request.startIndex) || 0)))
+    : 0;
 
   const group = sanitizeGroup(request.group);
   const pages: PublicRecipePage[] = [];
   const savedPaths: string[] = [];
   const total = insertions.length;
+  const keepOnFailure = typeof options.onPage === 'function';
+
+  await options.onPlan?.(planToPublic(insertions));
 
   try {
-  for (let index = 0; index < total; index += 1) {
+  for (let index = startIndex; index < total; index += 1) {
     throwIfAborted(signal);
     const insertion = insertions[index];
     report({ phase: 'generating', page: index + 1, pages: total });
@@ -417,26 +470,33 @@ export async function generateFromRecipe(
     }
 
     const meta: GenerationMeta = output.meta;
-    pages.push({
+    const page: PublicRecipePage = {
       path,
       prompt: rawTag,
       seed,
       width: meta.width,
       height: meta.height,
       charactersApplied: output.charactersApplied,
-    });
+    };
+    pages.push(page);
+    // 逐页回调：调用方可以立刻把这一页写进画卷目录；失败也不影响前面已存页。
+    if (options.onPage) await options.onPage(page, index, total);
     output.result.revoke();
   }
   } catch (error) {
-    // 中途失败时，前面已经落盘的页没有目录指向它们，清掉，别在画卷专用目录里攒孤儿图。
-    for (const path of savedPaths) {
-      try {
-        await deleteImageFileOnly(path);
-      } catch {
-        /* 清理失败不掩盖原始错误 */
+    // 没有 onPage 的调用方仍按老行为清理孤儿图；接了逐页回调的画卷保留已画页。
+    if (!keepOnFailure) {
+      for (const path of savedPaths) {
+        try {
+          await deleteImageFileOnly(path);
+        } catch {
+          /* 清理失败不掩盖原始错误 */
+        }
       }
     }
-    throw toPublicError(error);
+    const failure = toPublicError(error) as Error & { savedPages?: number };
+    failure.savedPages = pages.length;
+    throw failure;
   }
 
   return {
@@ -446,6 +506,7 @@ export async function generateFromRecipe(
     backend: status.backend,
     presetId: preset.id,
     artistId: typeof request.artistId === 'string' ? request.artistId : '',
+    plan: planToPublic(insertions),
   };
 }
 

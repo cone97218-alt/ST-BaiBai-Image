@@ -361,6 +361,30 @@ const result = await api.generateFromRecipe({
 - 进度回调多一个 `tagging` 阶段，以及可选的 `page/pages`；
 - 图片默认落盘（`save: true`），侧写由柏宝绘照常写。
 
+### 逐页生成与续画（0.4.3）
+
+```js
+const planCallback = plan => savePlan(plan);      // 分镜刚出来，还没有图
+const pageCallback = (page, index, total) => appendPage(page);
+
+await api.generateFromRecipe(
+  { floors: [49], presetId, width: 704, height: 1408, group: '画卷_雨夜' },
+  { onPlan: planCallback, onPage: pageCallback },
+);
+
+// 画到一半退出/失败后：不用重跑 LLM
+await api.generateFromRecipe(
+  { floors: [49], presetId, width: 704, height: 1408, group: '画卷_雨夜', plan: savedPlan, startIndex: 2 },
+  { onPage: pageCallback },
+);
+```
+
+- `onPlan(plan)`：LLM 刚拆完分镜时回调；`plan.pages` 是每页的 tag/描述/分镜，可 JSON 存下来。
+- `onPage(page, index, total)`：每画完并落盘一页回调；回调可以 `await`，先把这一页写进自己的目录。
+- `request.plan` + `request.startIndex`：跳过 LLM，从第 `startIndex` 页继续画。
+- **接了 `onPage` 时，中途失败不会删除已落盘的页**；错误对象带 `savedPages` 表示已保存几页。没接 `onPage` 的调用方仍是老行为。
+- 返回结果多一个 `plan` 字段，内容同 `onPlan`。
+
 ### 按原提示词重画（只换画师串/种子）
 
 ```js

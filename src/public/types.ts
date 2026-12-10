@@ -173,6 +173,10 @@ export interface GenerateOptions {
   signal?: AbortSignal;
   /** 进度回调(可选)。任何一次回调抛错都只会被记进 console,不影响生成。 */
   onProgress?: (progress: PublicGenerateProgress) => void;
+  /** 画卷专用：LLM 刚拆完分镜、还没出图时回调；可 await，先把章节骨架存下来。 */
+  onPlan?: (plan: PublicRecipePlan) => void | Promise<void>;
+  /** 画卷专用：每画完并落盘一页回调；可 await，确保这一页先写进画卷目录。 */
+  onPage?: (page: PublicRecipePage, index: number, total: number) => void | Promise<void>;
 }
 
 export interface PublicGenerateProgress {
@@ -327,6 +331,27 @@ export interface PublicRecipePage {
   charactersApplied: boolean;
 }
 
+/** 画卷计划的一页：LLM 拆完分镜后的原始描述，不含图片。 */
+export interface PublicRecipePlanPage {
+  /** 正向 danbooru 短 tag。 */
+  tag: string;
+  /** 自然语言描述（常含 Text: 台词）。 */
+  nl?: string;
+  /** 动态负面。 */
+  negative?: string;
+  /** 多角色提示。 */
+  characters?: Array<{ name: string; tag: string; nl: string }>;
+  /** 漫画分镜结构（NAI）。 */
+  comic?: unknown;
+  /** 画幅方向。 */
+  size?: Orientation;
+}
+
+/** 一话的完整出图计划；存下来就能不重跑 LLM 继续画。 */
+export interface PublicRecipePlan {
+  pages: PublicRecipePlanPage[];
+}
+
 export interface PublicRecipeRequest {
   /**
    * 目标楼层（ST 零基 mesid）。可以给多楼：它们会被清洗后按顺序拼成一段目标正文，
@@ -345,6 +370,13 @@ export interface PublicRecipeRequest {
    */
   width?: number;
   height?: number;
+  /**
+   * 已经拿到过的计划：给了就跳过 LLM，直接从 startIndex 开始逐页出图。
+   * 用于“画到一半退出/失败后续画”。
+   */
+  plan?: PublicRecipePlan;
+  /** 配合 plan：从第几页开始画（零基）；缺省 0。 */
+  startIndex?: number;
   /** 本次覆盖预设的最少/最多页数；缺省用柏宝绘当前自动 tag 设置。 */
   minPages?: number;
   maxPages?: number;
@@ -369,6 +401,8 @@ export interface PublicRecipeResult {
   presetId: string;
   /** 本次实际使用的画师串 id；未指定/无画师串时为空串。 */
   artistId: string;
+  /** 本次的出图计划；存下来即可跳过 LLM 续画。 */
+  plan?: PublicRecipePlan;
 }
 
 /** 按已有图片的侧写重画：原提示词/分镜/角色原样复用，只换画师串或种子。 */

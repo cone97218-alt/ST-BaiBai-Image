@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { requestCompletion, requestViaMainApi } from '@/api/client';
 import { parseImagePlan } from '@/autoTag/protocol';
 import { BUILTIN_NAI_SINGLE_PRESET } from '@/autoTag/promptPresets';
-import { saveExternalImage } from '@/floor/storage';
+import { deleteImageFileOnly, saveExternalImage } from '@/floor/storage';
 import { backendStatus, decideSeed, generateImage } from '@/generate';
 import { settings } from '@/state/settings';
 import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
@@ -47,7 +47,10 @@ vi.mock('@/generate', () => ({
   generateImage: vi.fn(),
 }));
 
-vi.mock('@/backends/nai', () => ({ BUILTIN_NAI_ARTISTS: [] }));
+vi.mock('@/backends/nai', () => ({
+  BUILTIN_NAI_ARTISTS: [],
+  NaiError: class NaiError extends Error {},
+}));
 
 vi.mock('@/st/context', () => ({
   getContext: () => ({ chat: [{ mes: 'story text', is_user: false }], name1: '用户' }),
@@ -166,5 +169,69 @@ describe('画卷公开接口', () => {
     await expect(
       generateFromRecipe({ floors: [0], presetId: comfyPreset!.id }),
     ).rejects.toMatchObject({ code: 'invalid_args' });
+  });
+
+  it('给了 plan 就跳过 LLM，并从 startIndex 开始逐页回调', async () => {
+    const onPlan = vi.fn();
+    const onPage = vi.fn();
+    const plan = {
+      pages: ['a', 'b', 'c'].map((tag) => ({
+        tag,
+        nl: '',
+        negative: '',
+        characters: [],
+        size: 'portrait' as const,
+      })),
+    };
+
+    const result = await generateFromRecipe(
+      {
+        floors: [0],
+        presetId: BUILTIN_NAI_SINGLE_PRESET.id,
+        plan,
+        startIndex: 1,
+      },
+      { onPlan, onPage },
+    );
+
+    expect(requestCompletion).not.toHaveBeenCalled();
+    expect(onPlan).toHaveBeenCalledTimes(1);
+    expect(onPage).toHaveBeenCalledTimes(2);
+    expect(result.pages).toHaveLength(2);
+    expect(result.plan?.pages).toHaveLength(3);
+  });
+
+  it('中途失败时保留已画页，不再清理落盘文件', async () => {
+    vi.mocked(generateImage)
+      .mockResolvedValueOnce({
+        result: fakeResult(),
+        seed: 4242,
+        size: 'portrait',
+        backend: 'nai',
+        charactersApplied: false,
+        meta: fakeMeta(),
+      })
+      .mockRejectedValueOnce(new Error('第 2 页失败'));
+
+    const onPage = vi.fn();
+    const plan = {
+      pages: ['a', 'b'].map((tag) => ({
+        tag,
+        nl: '',
+        negative: '',
+        characters: [],
+        size: 'portrait' as const,
+      })),
+    };
+
+    await expect(
+      generateFromRecipe(
+        { floors: [0], presetId: BUILTIN_NAI_SINGLE_PRESET.id, plan },
+        { onPage },
+      ),
+    ).rejects.toMatchObject({ savedPages: 1 });
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(saveExternalImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deleteImageFileOnly)).not.toHaveBeenCalled();
   });
 });
