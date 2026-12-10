@@ -884,6 +884,23 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   flex: none;
 }
 
+/*
+ * 基础样式里 .bbi-modal-head 是给「带 18px 内边距的小弹窗」做的：
+ *   position: sticky; top: -18px; margin: -18px -18px 0;
+ * 本面板把内边距压成 0 后，那个 -18px 就会把标题栏顶出框外，按钮被 overflow 裁掉（点不到）。
+ * 这里按整屏重写：取消负边距、不再 sticky（标题栏本来就在滚动区之外），并顶上手机的安全区。
+ */
+.bbi-pm-modal .bbi-modal-head {
+  position: relative;
+  top: 0;
+  margin: 0;
+  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+}
+
+.bbi-pm-modal .bbi-pm-list-container {
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+}
+
 .bbi-pm-head-actions {
   display: flex;
   align-items: center;
