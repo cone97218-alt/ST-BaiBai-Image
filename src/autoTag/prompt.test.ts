@@ -150,6 +150,26 @@ describe('auto tag prompt', () => {
     expect(joined).toContain('{{user}} 看向 {{char}}');
   });
 
+  it('keeps the original block when macro expansion would empty it', async () => {
+    const ctx = context();
+    // 宿主把 {{user}} 展成空串（没有 persona 名之类）时，宁可留原文也不发空消息
+    ctx.substituteParams = () => '';
+    ctx.chat[1].mes = '{{user}} 看向 {{char}}';
+    const options: AutoTagSettings = {
+      enabled: true,
+      contextMessages: 2,
+      minImages: 0,
+      maxImages: 1,
+      retryCount: 1,
+      autoGenerate: true,
+      prompts: prompts(),
+    };
+    const messages = await buildAutoTagMessages(ctx, 1, options, null);
+
+    expect(messages.every(message => message.content.trim().length > 0)).toBe(true);
+    expect(messages.map(message => message.content).join('\n')).toContain('{{user}} 看向 {{char}}');
+  });
+
   it('turns a positive minimum into a strict image-count range', async () => {    const options: AutoTagSettings = {
       enabled: true,
       contextMessages: 2,

@@ -451,9 +451,17 @@ export async function buildAutoTagMessages(
   const substitute = typeof context.substituteParams === 'function' ? context.substituteParams : null;
   if (substitute) {
     for (const message of messages) {
-      if (!message.content.includes('{{')) continue;
+      const before = message.content;
+      if (!before.includes('{{')) continue;
       try {
-        message.content = substitute(message.content);
+        const expanded = substitute(before);
+        // 展宏把整段吃掉时保留原文:发一条空消息既浪费一次请求位,
+        // 也让「到底哪段空了」彻底失去线索(历史里只会看到一个空的 user 块)。
+        if (typeof expanded === 'string' && expanded.trim()) {
+          message.content = expanded;
+        } else {
+          console.warn('[柏宝绘] 展宏后这一段变空,保留原文:', before.slice(0, 80));
+        }
       } catch (e) {
         // 展宏失败只影响这一段,保留原文比整轮报废好
         console.log('[柏宝绘] 提示词展宏失败(保留原文):', e);
