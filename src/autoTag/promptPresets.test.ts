@@ -18,14 +18,6 @@ describe('promptPresets', () => {
     expect(isBuiltinPromptPreset('custom_foo')).toBe(false);
   });
 
-  it('comic preset includes craft on and seven board examples off by default', () => {
-    const entries = BUILTIN_NAI_COMIC_PRESET.entries;
-    expect(entries.find(e => e.id === 'craft')?.enabled).toBe(true);
-    const boards = entries.filter(e => e.id.startsWith('board'));
-    expect(boards).toHaveLength(7);
-    expect(boards.every(e => e.enabled === false)).toBe(true);
-  });
-
   it('resolves active preset based on backend and comicMode', () => {
     // ComfyUI -> BUILTIN_COMFY_SINGLE_PRESET
     const comfy = resolveActivePromptPreset([], undefined, 'comfyui', false);

@@ -10,16 +10,6 @@ import {
   DEFAULT_COMFY_SINGLE_CONTRACT,
 } from './promptDefaults';
 import DEFAULT_COMIC_PRESET_JSON from './comicPreset.json';
-import {
-  COMIC_CRAFT,
-  COMIC_BOARD_RELAY,
-  COMIC_BOARD_WINDOWS,
-  COMIC_BOARD_BLACKFLOW,
-  COMIC_BOARD_STAGGER,
-  COMIC_BOARD_COLLAGE,
-  COMIC_BOARD_BURST,
-  COMIC_BOARD_BREAKOUT,
-} from './comicBoards';
 
 export * from './promptDefaults';
 export * from './comicBoards';
@@ -171,32 +161,6 @@ export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
   ],
 };
 
-function withComicDefaultExtras(entries: PromptEntry[]): PromptEntry[] {
-  const out = [...entries];
-  const director = out.findIndex(entry => entry.id === 'director');
-  out.splice(director >= 0 ? director + 1 : 0, 0, {
-    id: 'craft',
-    name: '分镜法',
-    enabled: true,
-    role: 'system',
-    kind: 'text',
-    builtin: true,
-    content: COMIC_CRAFT,
-  });
-  const boards: PromptEntry[] = [
-    { id: 'boardRelay', name: '版式示范：局部接力', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_RELAY },
-    { id: 'boardWindows', name: '版式示范：窗格叠全身', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_WINDOWS },
-    { id: 'boardBlackflow', name: '版式示范：黑页流体', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BLACKFLOW },
-    { id: 'boardStagger', name: '版式示范：错位长条', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_STAGGER },
-    { id: 'boardCollage', name: '版式示范：心理拼贴', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_COLLAGE },
-    { id: 'boardBurst', name: '版式示范：小格铺垫', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BURST },
-    { id: 'boardBreakout', name: '版式示范：出格', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BREAKOUT },
-  ];
-  const prefill = out.findIndex(entry => entry.id === 'prefill');
-  out.splice(prefill >= 0 ? prefill : out.length, 0, ...boards);
-  return out;
-}
-
 export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
   ...(DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset),
   id: 'builtin_nai_comic',
@@ -204,7 +168,7 @@ export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
   backend: 'nai',
   mode: 'comic',
   builtin: true,
-  entries: withComicDefaultExtras((DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset).entries),
+  entries: (DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset).entries,
 };
 
 export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
