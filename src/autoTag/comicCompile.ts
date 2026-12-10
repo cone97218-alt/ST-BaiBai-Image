@@ -25,7 +25,7 @@ function textOf(value: string | ComicTextV1): string {
  *
  * 不再生成 `speech bubble` / `on the right` / `vertical text` 这类子句：
  * NAI 看到气泡指令会先把气泡位置空出来，中文又写不出来，那块就成了空白。
- * 台词本身仍从 v1 的 texts 读取，格式不用改成 v0 的 `Text:`。
+ * 台词本身仍从 v1 的 texts 读取；这里只是把它翻成纯文字前缀，不改预设的 texts 写法。
  */
 function textClause(value: string | ComicTextV1): string {
   const text = textOf(value);

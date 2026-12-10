@@ -5,6 +5,7 @@ import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
 import {
   BUILTIN_PROMPT_PRESETS,
+  clonePromptEntries,
   clonePromptPreset,
   isBuiltinPromptPreset,
   newPromptPreset,
@@ -51,7 +52,7 @@ const availablePresets = computed<PromptPreset[]>(() => {
   const builtinIds = new Set(builtins.map(p => p.id));
   const builtinViews = builtins.map(builtin => {
     const saved = currentPresets.find(p => p.id === builtin.id);
-    // 已保存的内置副本可能还是旧名字；列表始终显示新的 A/B 名称。
+    // 已保存的内置副本可能还是旧名字；列表始终显示新的内置名称。
     return saved ? { ...saved, name: builtin.name, builtin: true } : builtin;
   });
   const userPresets = currentPresets.filter(
@@ -159,7 +160,7 @@ function confirmResetPreset() {
     BUILTIN_PROMPT_PRESETS[0];
 
   // 将当前预设 entries 重置为内置副本
-  currentPreset.value.entries = JSON.parse(JSON.stringify(baseBuiltin.entries));
+  currentPreset.value.entries = clonePromptEntries(baseBuiltin.entries);
   toastr.success('已恢复为初始默认条目与内容', '提示词预设');
 }
 

@@ -169,7 +169,6 @@ export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
   backend: 'nai',
   mode: 'comic',
   builtin: true,
-  entries: COMIC_PRESET_A.entries,
 };
 
 export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
