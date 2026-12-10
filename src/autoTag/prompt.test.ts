@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { autoTagProfile, buildAutoTagMessages, expandNlSections } from '@/autoTag/prompt';
 import {
   activeComfyPreset,
-  BUILTIN_NAI_COMIC_B_PRESET,
+  BUILTIN_NAI_COMIC_PRESET,
   DEFAULT_NAI_V5_SPEC,
   DEFAULT_NAI_V5_THINKING,
   settings,
@@ -1007,7 +1007,7 @@ describe('auto tag prompt', () => {
       expect(messages.some(m => m.content.includes('# 分级标定：NSFW 成人全开'))).toBe(true);
       expect(messages.some(m => m.content.includes('# 分镜风格：肉感本子'))).toBe(true);
       expect(messages.some(m => m.content.includes('# 留白风格：天地出血'))).toBe(true);
-      expect(messages.some(m => m.content.includes('# 气泡风格：自适应横排气泡'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 台词风格：只保留原句'))).toBe(true);
       expect(messages.some(m => m.content.includes('nai5-comic'))).toBe(true);
       expect(messages.some(m => m.content.includes('# 页面规划与思维链'))).toBe(true);
       expect(messages.some(m => m.content.includes('漫画生成页数必须在 1～3 页之间'))).toBe(true);
@@ -1022,7 +1022,7 @@ describe('auto tag prompt', () => {
   });
 
   it('respects active variant selection and enabled toggle in comic presets', async () => {
-    const customComicPreset = structuredClone(BUILTIN_NAI_COMIC_B_PRESET);
+    const customComicPreset = structuredClone(BUILTIN_NAI_COMIC_PRESET);
     customComicPreset.id = 'custom_comic_test';
 
     // Switch colorMode to monochrome and rating to nsfw
@@ -1057,7 +1057,7 @@ describe('auto tag prompt', () => {
       expect(messages.some(m => m.content.includes('# 分级标定：NSFW 成人全开'))).toBe(true);
       expect(messages.some(m => m.content.includes('# 分级标定：SFW 适龄日常'))).toBe(false);
       // bubbleStyle is disabled
-      expect(messages.some(m => m.content.includes('# 气泡风格'))).toBe(false);
+      expect(messages.some(m => m.content.includes('# 台词风格'))).toBe(false);
     } finally {
       settings.defaultBackend = oldBackend;
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_COMFY_SINGLE_PRESET,
-  BUILTIN_NAI_COMIC_B_PRESET,
+  BUILTIN_NAI_COMIC_PRESET,
   BUILTIN_NAI_SINGLE_PRESET,
   clonePromptPreset,
   isBuiltinPromptPreset,
@@ -13,7 +13,7 @@ import {
 describe('promptPresets', () => {
   it('identifies builtin prompt presets', () => {
     expect(isBuiltinPromptPreset(BUILTIN_NAI_SINGLE_PRESET.id)).toBe(true);
-    expect(isBuiltinPromptPreset(BUILTIN_NAI_COMIC_B_PRESET.id)).toBe(true);
+    expect(isBuiltinPromptPreset(BUILTIN_NAI_COMIC_PRESET.id)).toBe(true);
     expect(isBuiltinPromptPreset(BUILTIN_COMFY_SINGLE_PRESET.id)).toBe(true);
     expect(isBuiltinPromptPreset('custom_foo')).toBe(false);
   });
@@ -27,9 +27,9 @@ describe('promptPresets', () => {
     const naiSingle = resolveActivePromptPreset([], undefined, 'nai', false);
     expect(naiSingle.id).toBe(BUILTIN_NAI_SINGLE_PRESET.id);
 
-    // NAI comic -> BUILTIN_NAI_COMIC_B_PRESET
+    // NAI comic -> BUILTIN_NAI_COMIC_PRESET
     const naiComic = resolveActivePromptPreset([], undefined, 'nai', true);
-    expect(naiComic.id).toBe(BUILTIN_NAI_COMIC_B_PRESET.id);
+    expect(naiComic.id).toBe(BUILTIN_NAI_COMIC_PRESET.id);
   });
 
   it('resolves active preset by ID if matching backend and mode', () => {
@@ -101,28 +101,36 @@ describe('promptPresets', () => {
   });
 
   it('merges new builtin entries into saved comic preset copies', () => {
-    const saved = clonePromptPreset(BUILTIN_NAI_COMIC_B_PRESET);
-    saved.id = BUILTIN_NAI_COMIC_B_PRESET.id;
+    const saved = clonePromptPreset(BUILTIN_NAI_COMIC_PRESET);
+    saved.id = BUILTIN_NAI_COMIC_PRESET.id;
     saved.entries = saved.entries.filter(
       entry => entry.id !== 'charsRule' && entry.id !== 'outputSyntax',
     );
 
     const { presets } = normalizePromptPresets([saved], saved.id, 'nai', true);
-    const b = presets.find(preset => preset.id === saved.id)!;
-    expect(b.entries.some(entry => entry.id === 'charsRule')).toBe(true);
-    expect(b.entries.some(entry => entry.id === 'outputSyntax')).toBe(true);
-    expect(b.entries.findIndex(entry => entry.id === 'charsRule')).toBe(
-      b.entries.findIndex(entry => entry.id === 'm_target') + 1,
+    const a = presets.find(preset => preset.id === saved.id)!;
+    expect(a.entries.some(entry => entry.id === 'charsRule')).toBe(true);
+    expect(a.entries.some(entry => entry.id === 'outputSyntax')).toBe(true);
+    expect(a.entries.findIndex(entry => entry.id === 'charsRule')).toBe(
+      a.entries.findIndex(entry => entry.id === 'm_target') + 1,
     );
   });
 
-  it('drops saved copies of the removed builtin comic preset A', () => {
-    const stale = clonePromptPreset(BUILTIN_NAI_COMIC_B_PRESET, '默认预设A');
-    stale.id = 'builtin_nai_comic';
+  it('drops saved copies of the removed A/B comic presets', () => {
+    const staleA = clonePromptPreset(BUILTIN_NAI_COMIC_PRESET, '默认预设A');
+    staleA.id = 'builtin_nai_comic';
+    const staleB = clonePromptPreset(BUILTIN_NAI_COMIC_PRESET, '默认预设B');
+    staleB.id = 'builtin_nai_comic_b';
 
-    const { presets, activePresetId } = normalizePromptPresets([stale], stale.id, 'nai', true);
+    const { presets, activePresetId } = normalizePromptPresets(
+      [staleA, staleB],
+      staleA.id,
+      'nai',
+      true,
+    );
     expect(presets.some(preset => preset.id === 'builtin_nai_comic')).toBe(false);
-    expect(activePresetId).toBe(BUILTIN_NAI_COMIC_B_PRESET.id);
+    expect(presets.some(preset => preset.id === 'builtin_nai_comic_b')).toBe(false);
+    expect(activePresetId).toBe(BUILTIN_NAI_COMIC_PRESET.id);
   });
 
   it('preserves customized builtin presets in normalizePromptPresets', () => {

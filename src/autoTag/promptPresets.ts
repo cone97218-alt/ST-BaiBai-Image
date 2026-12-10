@@ -9,7 +9,7 @@ import {
   DEFAULT_NAI_SINGLE_CONTRACT,
   DEFAULT_COMFY_SINGLE_CONTRACT,
 } from './promptDefaults';
-import COMIC_PRESET_B_JSON from './comicPresetB.json';
+import COMIC_PRESET_A_JSON from './comicPresetA.json';
 
 export * from './promptDefaults';
 
@@ -160,16 +160,16 @@ export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
   ],
 };
 
-const COMIC_PRESET_B = COMIC_PRESET_B_JSON as unknown as PromptPreset;
+const COMIC_PRESET_A = COMIC_PRESET_A_JSON as unknown as PromptPreset;
 
-export const BUILTIN_NAI_COMIC_B_PRESET: PromptPreset = {
-  ...COMIC_PRESET_B,
-  id: 'builtin_nai_comic_b',
-  name: '默认预设B',
+export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
+  ...COMIC_PRESET_A,
+  id: 'builtin_nai_comic_v1',
+  name: '默认预设',
   backend: 'nai',
   mode: 'comic',
   builtin: true,
-  entries: COMIC_PRESET_B.entries,
+  entries: COMIC_PRESET_A.entries,
 };
 
 export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
@@ -274,7 +274,7 @@ export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
 
 export const BUILTIN_PROMPT_PRESETS: readonly PromptPreset[] = [
   BUILTIN_NAI_SINGLE_PRESET,
-  BUILTIN_NAI_COMIC_B_PRESET,
+  BUILTIN_NAI_COMIC_PRESET,
   BUILTIN_COMFY_SINGLE_PRESET,
 ];
 
@@ -291,7 +291,7 @@ export function newPromptPreset(
   const base =
     backend === 'nai'
       ? mode === 'comic'
-        ? BUILTIN_NAI_COMIC_B_PRESET
+        ? BUILTIN_NAI_COMIC_PRESET
         : BUILTIN_NAI_SINGLE_PRESET
       : BUILTIN_COMFY_SINGLE_PRESET;
 
@@ -506,8 +506,8 @@ export function normalizePromptPresets(
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const o = item as Record<string, unknown>;
 
-      // 默认预设A 已下线；连同存量里的已保存副本一起清掉，避免它以自定义预设身份复活。
-      if (o.id === 'builtin_nai_comic') continue;
+      // 漫画只保留 V1 默认预设；旧的 A/B 存档副本一并清掉，避免它们以自定义预设身份复活。
+      if (o.id === 'builtin_nai_comic' || o.id === 'builtin_nai_comic_b') continue;
 
       const isBuiltin = typeof o.id === 'string' && isBuiltinPromptPreset(o.id);
       const defaultName = isBuiltin

@@ -53,7 +53,8 @@ export interface ComicCharacterV1 {
 
 export interface ComicPanelV1 {
   id: string;
-  box: string;
+  /** 旧版叠字定位；已废弃，新输出不再要求。 */
+  box?: string;
   description: string;
   cast?: string[];
   /** 允许字符串（旧/宽松输出）或对象。 */

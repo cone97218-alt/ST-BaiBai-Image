@@ -664,7 +664,9 @@ describe('buildNaiParameters', () => {
       seed: 42,
     });
     const base = (p.v4_prompt as { caption: { base_caption: string } }).caption.base_caption;
-    expect(base).toContain('speech bubble on the right with text: 晚上好。');
+    expect(base).toContain('Text: 晚上好。');
+    expect(base).not.toContain('speech bubble');
+    expect(base).not.toContain('on the right');
   });
 });
 

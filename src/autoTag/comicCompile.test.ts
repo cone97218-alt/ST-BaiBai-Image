@@ -36,8 +36,10 @@ describe('compileComicV1', () => {
     const out = compileComicV1(page(), { textMode: 'draw' });
     expect(out.base).toContain('comic, 4 panels, full color');
     expect(out.base).toContain('panel 1: the catboy bowing');
-    expect(out.base).toContain('speech bubble on the right with text: 晚上好。');
-    expect(out.base).toContain('speech bubble with text: ……推荐信我看过了。');
+    expect(out.base).toContain('Text (C1): 晚上好。');
+    expect(out.base).toContain('Text: ……推荐信我看过了。');
+    expect(out.base).not.toContain('speech bubble');
+    expect(out.base).not.toContain('on the right');
     expect(out.base).not.toContain('top left');
     expect(out.characters).toHaveLength(2);
     expect(out.characters[0]).toEqual({
@@ -55,25 +57,40 @@ describe('compileComicV1', () => {
     expect(out.characters).toHaveLength(2);
   });
 
-  it('includeBox 时才把 box 拼进 base', () => {
-    const out = compileComicV1(page(), { textMode: 'overlay', includeBox: true });
-    expect(out.base).toContain('panel 1 (top left): the catboy bowing');
-    expect(out.base).toContain('panel 3 (middle): close-up of the catboy');
+  it('box 永远不拼进 base', () => {
+    const out = compileComicV1(page(), { textMode: 'overlay' });
+    expect(out.base).not.toContain('top left');
+    expect(out.base).not.toContain('middle');
   });
 
-  it('page.texts 和 texts.layout：draw 才拼，overlay 不拼', () => {
+  it('page.texts 和 texts：按 kind 加纯文字前缀，不拼 side/layout', () => {
     const p = page();
     p.page.texts = [{ text: '那天的雨一直没停。', kind: 'narration', layout: 'horizontal' }];
     p.panels[0].texts = [
       { text: '晚上好。', kind: 'speech', side: 'right', layout: 'vertical' },
     ];
     const draw = compileComicV1(p, { textMode: 'draw' });
-    expect(draw.base).toContain('page text: narration box, horizontal text with text: 那天的雨一直没停。');
-    expect(draw.base).toContain('speech bubble on the right, vertical text with text: 晚上好。');
+    expect(draw.base).toContain('page text: Narration: 那天的雨一直没停。');
+    expect(draw.base).toContain('Text: 晚上好。');
+    expect(draw.base).not.toContain('narration box');
+    expect(draw.base).not.toContain('vertical');
 
     const overlay = compileComicV1(p, { textMode: 'overlay' });
     expect(overlay.base).not.toContain('那天的雨');
     expect(overlay.base).not.toContain('晚上好');
+  });
+
+  it('thought/sfx 用纯文字前缀，并保留 speaker', () => {
+    const p = page();
+    p.panels[0].texts = [
+      { text: '他会不会发现？', kind: 'thought', speaker: 'C1' },
+      { text: '砰！', kind: 'sfx' },
+    ];
+    const out = compileComicV1(p, { textMode: 'draw' });
+    expect(out.base).toContain('Thought (C1): 他会不会发现？');
+    expect(out.base).toContain('SFX: 砰！');
+    expect(out.base).not.toContain('thought bubble');
+    expect(out.base).not.toContain('sound effect text');
   });
 
   it('最多 6 条角色，空 positive 跳过', () => {
