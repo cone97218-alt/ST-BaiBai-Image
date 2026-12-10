@@ -4,9 +4,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
 import {
-  BUILTIN_COMFY_SINGLE_PRESET,
-  BUILTIN_NAI_COMIC_PRESET,
-  BUILTIN_NAI_SINGLE_PRESET,
+  BUILTIN_PROMPT_PRESETS,
   clonePromptPreset,
   isBuiltinPromptPreset,
   newPromptPreset,
@@ -46,27 +44,32 @@ const targetMode = computed(() => (isComicMode.value ? 'comic' : 'single'));
 
 // 适合当前后端与模式的全部预设（内置 + 用户自定义）
 const availablePresets = computed<PromptPreset[]>(() => {
-  const baseBuiltin =
-    currentBackend.value === 'nai'
-      ? isComicMode.value
-        ? BUILTIN_NAI_COMIC_PRESET
-        : BUILTIN_NAI_SINGLE_PRESET
-      : BUILTIN_COMFY_SINGLE_PRESET;
-
   const currentPresets = settings.autoTag.presets ?? [];
-  const foundBuiltinInSettings = currentPresets.find(p => p.id === baseBuiltin.id);
-  const builtin = foundBuiltinInSettings ?? baseBuiltin;
-
-  const userPresets = currentPresets.filter(
-    p => p.backend === currentBackend.value && p.mode === targetMode.value && p.id !== baseBuiltin.id,
+  const builtins = BUILTIN_PROMPT_PRESETS.filter(
+    p => p.backend === currentBackend.value && p.mode === targetMode.value,
   );
-  return [builtin, ...userPresets];
+  const builtinIds = new Set(builtins.map(p => p.id));
+  const builtinViews = builtins.map(builtin => {
+    const saved = currentPresets.find(p => p.id === builtin.id);
+    // 已保存的内置副本可能还是旧名字；列表始终显示新的 A/B 名称。
+    return saved ? { ...saved, name: builtin.name, builtin: true } : builtin;
+  });
+  const userPresets = currentPresets.filter(
+    p =>
+      p.backend === currentBackend.value &&
+      p.mode === targetMode.value &&
+      !builtinIds.has(p.id),
+  );
+  return [...builtinViews, ...userPresets];
 });
 
 function ensurePresetInSettings(preset: PromptPreset): PromptPreset {
   if (!settings.autoTag.presets) settings.autoTag.presets = [];
   const found = settings.autoTag.presets.find(p => p.id === preset.id);
-  if (found) return found;
+  if (found) {
+    if (isBuiltinPromptPreset(found.id)) found.name = preset.name;
+    return found;
+  }
   if (isBuiltinPromptPreset(preset.id)) {
     const clone = clonePromptPreset(preset, preset.name);
     clone.id = preset.id;
@@ -149,11 +152,11 @@ function askResetPreset() {
 function confirmResetPreset() {
   confirmResetPresetOpen.value = false;
   const baseBuiltin =
-    currentBackend.value === 'nai'
-      ? isComicMode.value
-        ? BUILTIN_NAI_COMIC_PRESET
-        : BUILTIN_NAI_SINGLE_PRESET
-      : BUILTIN_COMFY_SINGLE_PRESET;
+    BUILTIN_PROMPT_PRESETS.find(p => p.id === currentPreset.value.id) ??
+    BUILTIN_PROMPT_PRESETS.find(
+      p => p.backend === currentBackend.value && p.mode === targetMode.value,
+    ) ??
+    BUILTIN_PROMPT_PRESETS[0];
 
   // 将当前预设 entries 重置为内置副本
   currentPreset.value.entries = JSON.parse(JSON.stringify(baseBuiltin.entries));
