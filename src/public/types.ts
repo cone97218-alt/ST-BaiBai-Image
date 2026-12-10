@@ -39,6 +39,8 @@ export interface PublicCapabilities {
   parsePrompt: true;
   /** 能列提示词预设与画师串，并按“预设 + 画师串”一次性生成（画卷）。 */
   recipe: true;
+  /** 能按图片侧写里的原提示词重画（只换画师串/种子，不重跑 tag）。 */
+  regenerate: true;
 }
 
 /** 一个角色的外貌字段。键与柏宝绘设置页的「角色库」逐项对应。 */
@@ -363,6 +365,18 @@ export interface PublicRecipeResult {
   artistId: string;
 }
 
+/** 按已有图片的侧写重画：原提示词/分镜/角色原样复用，只换画师串或种子。 */
+export interface PublicRegenerateRequest {
+  /** 原图路径（/user/images/...）；必须能读到侧写。 */
+  path: string;
+  /** 这次用哪个画师串；省略 = 用户当前画师串，空串 = 不用。 */
+  artistId?: string;
+  /** 指定种子；省略 = 按当前设置随机。 */
+  seed?: number;
+  /** 覆盖画幅方向；省略 = 沿用侧写里的方向。 */
+  size?: Orientation;
+}
+
 export interface STBaiBaiImageApi {
   /** 本接口数据结构的版本。第三方按它判兼容(当前恒为 1)。 */
   readonly apiVersion: typeof PUBLIC_API_VERSION;
@@ -398,4 +412,12 @@ export interface STBaiBaiImageApi {
     request: PublicRecipeRequest,
     options?: GenerateOptions,
   ): Promise<PublicRecipeResult>;
+  /**
+   * 按一张已有图片的侧写重画：不重跑 AI 写 tag，原提示词/分镜/角色原样复用，
+   * 只换画师串/种子/画幅。用于“同一套提示词换画师重画”。
+   */
+  regeneratePage(
+    request: PublicRegenerateRequest,
+    options?: GenerateOptions,
+  ): Promise<PublicRecipePage>;
 }

@@ -43,7 +43,8 @@ import type { PromptPreset } from '@/autoTag/promptPresets';
  */
 
 const MAX_FLOORS = 8;
-const MAX_PAGES = 12;
+// 不再把单次页数卡在 8/12；只保留防手滑的上限。
+const MAX_PAGES = 200;
 const MAX_NOTE = 4000;
 
 function safeProgress(

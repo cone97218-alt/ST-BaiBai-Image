@@ -350,6 +350,19 @@ for (const page of result.pages) {
 - 进度回调多一个 `tagging` 阶段，以及可选的 `page/pages`；
 - 图片默认落盘（`save: true`），侧写由柏宝绘照常写。
 
+### 按原提示词重画（只换画师串/种子）
+
+```js
+const page = await api.regeneratePage({
+  path: '/user/images/柏宝绘_画卷_雨夜/bbi_xxx.png',
+  artistId: 'art_xxx',
+  seed: 123456, // 可选
+});
+```
+
+它读这张图的侧写，把原 tag（含 `<comic>` 分镜与角色）原样复用，只换画师串/种子/画幅。
+**不会重跑 AI 写 tag**，所以“同一套提示词换画风”不会把提示词改掉。
+
 ## 接口一览
 
 ```ts
@@ -363,6 +376,7 @@ interface STBaiBaiImageApi {
   listPromptPresets(): PublicPromptPreset[];
   listArtists(): PublicArtistPreset[];
   generateFromRecipe(request: PublicRecipeRequest, options?: GenerateOptions): Promise<PublicRecipeResult>;
+  regeneratePage(request: PublicRegenerateRequest, options?: GenerateOptions): Promise<PublicRecipePage>;
   subscribe(listener: (notice: PublicChangeNotice) => void): () => void;
 }
 ```
