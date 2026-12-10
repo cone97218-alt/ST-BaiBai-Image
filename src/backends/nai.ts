@@ -244,6 +244,9 @@ export interface NaiGenerateValues {
   seed?: number;
   /** 画幅方向;缺省竖屏(与改动前的固定默认一致)。 */
   size?: Orientation;
+  /** 显式宽高;给了就覆盖渠道横竖尺寸(画卷固定尺寸走这里)。 */
+  width?: number;
+  height?: number;
 }
 
 /**
@@ -378,9 +381,11 @@ export function fullNegativePrompt(nai: NaiSettings): string {
  * vibe 不在此叠加(见 applyVibes),保持「一次生成 = build + applyVibes」两步。
  */
 export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues): JsonObject {
-  // 画幅按方向取用户配的那一格;没填回落竖屏默认
+  // 显式尺寸优先；否则按方向取用户配的那一格，没填回落竖屏默认。
+  const explicit =
+    values.width && values.height ? parseResolution(`${values.width}×${values.height}`) : null;
   const orientation = values.size ?? 'portrait';
-  const { width, height } = parseResolution(pickSize(nai, orientation) || '832×1216');
+  const { width, height } = explicit ?? parseResolution(pickSize(nai, orientation) || '832×1216');
   // 显式传入 > 面板固定种子 > 随机
   const seed = values.seed ?? (nai.seed > 0 ? nai.seed : naiRandomSeed());
   const prompt = fullPositivePrompt(nai, values.prompt, values.nl);

@@ -341,6 +341,17 @@ for (const page of result.pages) {
 }
 ```
 
+自定义尺寸（0.4.2 起）：给 `width` / `height` 就覆盖渠道里的横竖尺寸与画幅锁，画卷可固定用 `704×1408`：
+
+```js
+const result = await api.generateFromRecipe({
+  floors: [49],
+  presetId: presets[0].id,
+  width: 704,
+  height: 1408,   // 宽高都必须是 64 的倍数、256–2048
+});
+```
+
 行为约定：
 
 - **不写正文、不写 `message.extra`、不改角色库**；
@@ -362,6 +373,7 @@ const page = await api.regeneratePage({
 
 它读这张图的侧写，把原 tag（含 `<comic>` 分镜与角色）原样复用，只换画师串/种子/画幅。
 **不会重跑 AI 写 tag**，所以“同一套提示词换画风”不会把提示词改掉。
+`width` / `height` 同样可覆盖尺寸（画卷重画时传同一组固定尺寸）。
 
 ## 接口一览
 

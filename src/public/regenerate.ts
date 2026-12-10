@@ -1,4 +1,4 @@
-import { normalizeOrientation } from '@/backends/size';
+import { normalizeOrientation, type Orientation } from '@/backends/size';
 import { readImageSidecar, saveExternalImage } from '@/floor/storage';
 import { backendStatus, decideSeed, generateImage } from '@/generate';
 import { parseImageTagContent, serializeImageTag } from '@/st/imageTagRegex';
@@ -30,7 +30,24 @@ export async function regeneratePage(
   if (!content.tag.trim()) throw publicError('invalid_args', '侧写里没有可用的正向提示词');
 
   const seed = decideSeed(settings.defaultBackend, request.seed);
-  const size = request.size ? normalizeOrientation(request.size) : content.size;
+  const explicit =
+    request.width != null || request.height != null
+      ? (() => {
+          const w = Number(request.width);
+          const h = Number(request.height);
+          if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+            throw publicError('invalid_args', 'width 和 height 必须同时给正整数');
+          }
+          return { width: w, height: h };
+        })()
+      : null;
+  const size: Orientation = explicit
+    ? explicit.width >= explicit.height
+      ? 'landscape'
+      : 'portrait'
+    : request.size
+      ? normalizeOrientation(request.size)
+      : content.size;
 
   const report = (phase: 'queued' | 'generating' | 'queued-remote' | 'retrying' | 'saving') => {
     try {
@@ -51,6 +68,8 @@ export async function regeneratePage(
         characters: content.characters,
         comic: content.comic,
         size,
+        width: explicit?.width,
+        height: explicit?.height,
         seed,
         artistId: typeof request.artistId === 'string' ? request.artistId : undefined,
       },

@@ -514,6 +514,18 @@ describe('buildNaiParameters', () => {
     expect(p.height).toBe(1216);
   });
 
+  it('显式宽高覆盖渠道尺寸（画卷固定 704×1408）', () => {
+    const p = buildNaiParameters(nai(), {
+      prompt: '1girl',
+      seed: 1,
+      size: 'landscape',
+      width: 704,
+      height: 1408,
+    });
+    expect(p.width).toBe(704);
+    expect(p.height).toBe(1408);
+  });
+
   it('对应方向未填时回落内置竖屏默认', () => {
     const p = buildNaiParameters(nai({ landscapeSize: '' }), { prompt: 'x', seed: 1, size: 'landscape' });
     expect(p.width).toBe(832);

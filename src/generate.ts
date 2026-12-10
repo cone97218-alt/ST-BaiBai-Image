@@ -49,6 +49,12 @@ export interface GenerateInput {
    * 渠道锁定了方向(activeOrientationLock)时一律按锁定方向出,这里传什么都不算数。
    */
   size?: Orientation;
+  /**
+   * 显式像素尺寸：给了就覆盖渠道横竖尺寸与画幅锁（画卷专用固定尺寸走这里）。
+   * 宽高必须成对；合法性由各后端校验。
+   */
+  width?: number;
+  height?: number;
   /** 本次种子。由调用方经 decideSeed() 先行确定(埋点要在发请求前拿到它)。 */
   seed: number;
   /**
@@ -203,7 +209,16 @@ export async function generateImage(
 
     // 画幅锁在这里统一生效(卡片与公开接口同走本函数):只决定这一次用哪格尺寸,
     // tag 里记的方向原样不动——promptHash 吃 tag 原文,改写会让老图无辜变 stale。
-    const size = effectiveOrientation(activeOrientationLock(), input.size ?? 'portrait');
+    // 显式 width/height 优先于画幅锁:画卷需要固定尺寸时不能被渠道锁改掉。
+    const explicit =
+      Number.isInteger(input.width) && Number.isInteger(input.height) && input.width! > 0 && input.height! > 0
+        ? { width: input.width!, height: input.height! }
+        : null;
+    const size: Orientation = explicit
+      ? explicit.width >= explicit.height
+        ? 'landscape'
+        : 'portrait'
+      : effectiveOrientation(activeOrientationLock(), input.size ?? 'portrait');
     let result: ComfyImageResult;
     let meta: GenerationMeta;
     if (isNai) {
@@ -223,6 +238,8 @@ export async function generateImage(
           comic: input.comic,
           seed: input.seed,
           size,
+          width: explicit?.width,
+          height: explicit?.height,
         },
         signal,
         {
@@ -242,13 +259,15 @@ export async function generateImage(
           negative_prompt: input.negative ?? '',
           seed: input.seed,
           size,
+          width: explicit?.width,
+          height: explicit?.height,
         },
         signal,
         { onQueue: ahead => progress.onQueue?.(ahead) },
       );
       // ComfyUI 没有运行期跳过的概念，配方全在预设里，可在此直接快照。
       // 尺寸解析口径与 generateComfyImage 一致（未解析出时 0 = 用工作流自带尺寸）。
-      const px = parseSize(pickSize(conn, size));
+      const px = explicit ?? parseSize(pickSize(conn, size));
       const width = px?.width ?? 0;
       const height = px?.height ?? 0;
       const simpleValues: SimpleGenValues = {

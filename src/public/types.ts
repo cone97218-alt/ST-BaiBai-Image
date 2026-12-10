@@ -339,6 +339,12 @@ export interface PublicRecipeRequest {
   artistId?: string;
   /** 画幅方向；缺省 portrait。渠道锁定方向时仍以渠道为准。 */
   size?: Orientation;
+  /**
+   * 自定义像素尺寸（宽 × 高），覆盖渠道里的横竖尺寸与画幅锁。
+   * 宽高都必须是 64 的倍数、256–2048；省略则沿用原行为。
+   */
+  width?: number;
+  height?: number;
   /** 本次覆盖预设的最少/最多页数；缺省用柏宝绘当前自动 tag 设置。 */
   minPages?: number;
   maxPages?: number;
@@ -375,6 +381,9 @@ export interface PublicRegenerateRequest {
   seed?: number;
   /** 覆盖画幅方向；省略 = 沿用侧写里的方向。 */
   size?: Orientation;
+  /** 自定义像素尺寸（宽 × 高），覆盖渠道设置；规则同 generateFromRecipe。 */
+  width?: number;
+  height?: number;
 }
 
 export interface STBaiBaiImageApi {

@@ -220,6 +220,17 @@ async function writePlan(
   );
 }
 
+/** 公开接口的自定义尺寸：必须成对给正整数；合法性再交给各后端校验。 */
+function requestedSize(width: unknown, height: unknown): { width: number; height: number } | null {
+  if (width == null && height == null) return null;
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+    throw publicError('invalid_args', 'width 和 height 必须同时给正整数');
+  }
+  return { width: w, height: h };
+}
+
 export async function generateFromRecipe(
   request: PublicRecipeRequest,
   options: GenerateOptions = {},
@@ -259,6 +270,7 @@ export async function generateFromRecipe(
   if (!context) throw publicError('invalid_args', 'SillyTavern 还没就绪');
 
   const isComic = preset.mode === 'comic';
+  const explicit = requestedSize(request.width, request.height);
   const baseMin = isComic ? settings.autoTag.minImages : 1;
   const baseMax = isComic ? settings.autoTag.maxImages : 1;
   const minPages = isComic
@@ -342,9 +354,13 @@ export async function generateFromRecipe(
     const insertion = insertions[index];
     report({ phase: 'generating', page: index + 1, pages: total });
     const seed = decideSeed(settings.defaultBackend);
-    const size: Orientation = request.size
-      ? normalizeOrientation(request.size)
-      : insertion.size;
+    const size: Orientation = explicit
+      ? explicit.width >= explicit.height
+        ? 'landscape'
+        : 'portrait'
+      : request.size
+        ? normalizeOrientation(request.size)
+        : insertion.size;
 
     const output = await generateImage(
       {
@@ -354,6 +370,8 @@ export async function generateFromRecipe(
         characters: insertion.characters,
         comic: insertion.comic,
         size,
+        width: explicit?.width,
+        height: explicit?.height,
         seed,
         artistId:
           typeof request.artistId === 'string' ? request.artistId : undefined,
