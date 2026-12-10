@@ -66,7 +66,9 @@ export async function buildTextMessages(
   const anchorFloor = clampFloor(context, request.anchorFloor);
   const contextMessages = clampContextMessages(request.contextMessages);
   const scanFloors = recentFloors(context, anchorFloor, contextMessages);
-  const previousFloors = recentFloors(context, Math.max(0, anchorFloor - 1), contextMessages);
+  const previousFloors = anchorFloor > 0
+    ? recentFloors(context, anchorFloor - 1, contextMessages)
+    : [];
   const sourceText = String(context.chat?.[anchorFloor]?.mes ?? '');
   const brief = String(request.brief ?? '').trim().slice(0, MAX_BRIEF);
   const seed = Number.isFinite(request.seed) ? Math.floor(request.seed) : 0;
