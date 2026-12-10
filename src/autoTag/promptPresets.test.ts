@@ -100,6 +100,22 @@ describe('promptPresets', () => {
     expect(resolveActivePromptPreset(presets, undefined, 'comfyui', false, map).id).toBe(comfyCustom.id);
   });
 
+  it('merges new builtin entries into saved comic preset copies', () => {
+    const saved = clonePromptPreset(BUILTIN_NAI_COMIC_PRESET);
+    saved.id = BUILTIN_NAI_COMIC_PRESET.id;
+    saved.entries = saved.entries.filter(
+      entry => entry.id !== 'layoutVariety' && entry.id !== 'craft',
+    );
+
+    const { presets } = normalizePromptPresets([saved], saved.id, 'nai', true);
+    const a = presets.find(preset => preset.id === saved.id)!;
+    expect(a.entries.some(entry => entry.id === 'layoutVariety')).toBe(true);
+    expect(a.entries.some(entry => entry.id === 'craft')).toBe(true);
+    expect(a.entries.findIndex(entry => entry.id === 'layoutVariety')).toBe(
+      a.entries.findIndex(entry => entry.id === 'director') + 1,
+    );
+  });
+
   it('preserves customized builtin presets in normalizePromptPresets', () => {
     const customBuiltin = clonePromptPreset(BUILTIN_NAI_SINGLE_PRESET, '官方内置预设修改版');
     customBuiltin.id = BUILTIN_NAI_SINGLE_PRESET.id;

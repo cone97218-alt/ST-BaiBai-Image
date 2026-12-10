@@ -470,6 +470,33 @@ export function migrateLegacyPrompts(
   return migrated;
 }
 
+/**
+ * 内置预设升级时，把新增条目并进用户已保存的内置副本：
+ * - 已有条目原样保留（用户的开关/顺序/内容改动不丢）；
+ * - 缺失的新条目按内置顺序插入；
+ * - 内置里已删除的条目不要强行复活（只在 builtin 里存在、saved 里没有的才补）。
+ */
+function mergeBuiltinEntries(saved: PromptEntry[], builtin: PromptEntry[]): PromptEntry[] {
+  const savedById = new Map(saved.map(entry => [entry.id, entry]));
+  const out: PromptEntry[] = [];
+  for (const entry of builtin) {
+    const existing = savedById.get(entry.id);
+    if (existing) {
+      out.push(existing);
+      continue;
+    }
+    const next = builtin.slice(builtin.indexOf(entry) + 1).find(item => savedById.has(item.id));
+    const insertAt = next ? out.findIndex(item => item.id === next.id) : -1;
+    const copy = clonePromptEntries([entry])[0];
+    if (insertAt >= 0) out.splice(insertAt, 0, copy);
+    else out.push(copy);
+  }
+  for (const entry of saved) {
+    if (!builtin.some(item => item.id === entry.id)) out.push(entry);
+  }
+  return out;
+}
+
 export function normalizePromptPresets(
   rawPresets: unknown,
   activeId: unknown,
@@ -510,7 +537,20 @@ export function normalizePromptPresets(
           if (entry) entries.push(entry);
         }
       }
-      list.push({ id, name, backend: b, mode: m, builtin, entries });
+      const builtinPreset = isBuiltin
+        ? BUILTIN_PROMPT_PRESETS.find(p => p.id === id)
+        : undefined;
+      const finalEntries = builtinPreset
+        ? mergeBuiltinEntries(entries, builtinPreset.entries)
+        : entries;
+      list.push({
+        id,
+        name: builtinPreset ? builtinPreset.name : name,
+        backend: b,
+        mode: m,
+        builtin,
+        entries: finalEntries,
+      });
     }
   }
 
