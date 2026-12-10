@@ -5,6 +5,8 @@ import { normalizeOrientation, type Orientation } from '@/backends/size';
 export interface ComicPageBase {
   base: string;
   non_character?: string;
+  /** v1：整页旁白/跨格说明框；draw 模式会拼进 base，overlay 模式不发给 NAI。 */
+  texts?: Array<string | ComicTextV1>;
   position?: string;
 }
 
@@ -28,17 +30,57 @@ export interface ComicPageData {
   panels: ComicPanel[];
 }
 
+/** v1：角色提到顶层；每格有 box / description / cast / texts。 */
+export type ComicTextKind = 'speech' | 'thought' | 'narration' | 'sfx';
+
+export interface ComicTextV1 {
+  text: string;
+  kind?: ComicTextKind;
+  speaker?: string;
+  side?: 'left' | 'right' | 'center';
+  /** 竖排/横排；黑白漫画对白常用 vertical，旁白/外语常用 horizontal。 */
+  layout?: 'vertical' | 'horizontal';
+}
+
+export interface ComicCharacterV1 {
+  id: string;
+  name?: string;
+  ref?: string;
+  positive: string;
+  negative?: string;
+  center?: { x: number; y: number };
+}
+
+export interface ComicPanelV1 {
+  id: string;
+  box: string;
+  description: string;
+  cast?: string[];
+  /** 允许字符串（旧/宽松输出）或对象。 */
+  texts?: Array<string | ComicTextV1>;
+}
+
+export interface ComicPageV1 {
+  format: 'nai5-comic';
+  version?: 1;
+  page: ComicPageBase;
+  characters: ComicCharacterV1[];
+  panels: ComicPanelV1[];
+}
+
+export type ComicPage = ComicPageData | ComicPageV1;
+
 function cleanMarkdownFences(text: string): string {
   const match = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   return match ? match[1].trim() : text.trim();
 }
 
 /** 从文本中找出所有合法的 nai5-comic JSON 对象 */
-function extractComicJsonCandidates(raw: string): ComicPageData[] {
+function extractComicJsonCandidates(raw: string): ComicPage[] {
   // 1. 剥离 <thinking> 块
   const withoutThinking = raw.replace(/<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
 
-  const candidates: ComicPageData[] = [];
+  const candidates: ComicPage[] = [];
 
   // 2. 优先匹配 <image>...</image> 标签内部内容
   const imageTagMatches = [...withoutThinking.matchAll(/<image>([\s\S]*?)<\/image>/gi)];
@@ -46,7 +88,7 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
     const cleaned = cleanMarkdownFences(m[1]);
     try {
       const parsed = JSON.parse(cleaned) as unknown;
-      if (isComicPageData(parsed)) {
+      if (isComicPage(parsed)) {
         candidates.push(parsed);
       }
     } catch {
@@ -62,7 +104,7 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
   for (const m of withoutThinking.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
     try {
       const parsed = JSON.parse(m[1].trim()) as unknown;
-      if (isComicPageData(parsed)) {
+      if (isComicPage(parsed)) {
         candidates.push(parsed);
       }
     } catch {
@@ -77,7 +119,7 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
   // 4. 回落：直接解析整段文本
   try {
     const parsed = JSON.parse(withoutThinking) as unknown;
-    if (isComicPageData(parsed)) {
+    if (isComicPage(parsed)) {
       candidates.push(parsed);
     }
   } catch {
@@ -113,6 +155,35 @@ function isComicPageData(val: unknown): val is ComicPageData {
   const base = safeString(page.base);
   if (!base) return false;
   return Array.isArray(o.panels);
+}
+
+/**
+ * v1 的识别不只看 version：老提示词可能不带 version，但会带顶层 characters
+ * 或面板里的 box/texts/cast。任一出现就按 v1 解析，避免把它错当 v0 丢掉角色。
+ */
+export function isComicPageV1(val: unknown): val is ComicPageV1 {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const o = val as Record<string, unknown>;
+  if (o.format !== 'nai5-comic') return false;
+  if (o.version !== undefined && Number(o.version) !== 1) return false;
+  if (!o.page || typeof o.page !== 'object') return false;
+  const page = o.page as Record<string, unknown>;
+  if (!safeString(page.base)) return false;
+  if (!Array.isArray(o.characters) || !Array.isArray(o.panels)) return false;
+  // version:1 是显式声明；没有 version 时再看面板标记。
+  if (Number(o.version) === 1) return true;
+  return (o.panels as unknown[]).some(
+    panel =>
+      Boolean(panel) &&
+      typeof panel === 'object' &&
+      (typeof (panel as Record<string, unknown>).box === 'string' ||
+        Array.isArray((panel as Record<string, unknown>).texts) ||
+        Array.isArray((panel as Record<string, unknown>).cast)),
+  );
+}
+
+export function isComicPage(val: unknown): val is ComicPage {
+  return isComicPageV1(val) || isComicPageData(val);
 }
 
 /**
@@ -174,6 +245,22 @@ function extractCharactersFromPanels(panels: ComicPanel[]): ImageCharacterPrompt
   return characters;
 }
 
+/** v1：角色已经在顶层，直接映射；id 兜底成名字。 */
+function extractCharactersFromV1(page: ComicPageV1): ImageCharacterPrompt[] {
+  const characters: ImageCharacterPrompt[] = [];
+  for (const c of page.characters) {
+    if (!c || typeof c !== 'object') continue;
+    const tag = safeString(c.positive);
+    if (!tag) continue;
+    characters.push({
+      name: safeString(c.name) || safeString(c.id) || 'Character',
+      tag,
+      nl: '',
+    });
+  }
+  return characters;
+}
+
 /**
  * 解析 LLM 输出的漫画页面规划与 JSON 数据
  */
@@ -214,7 +301,9 @@ export function parseComicPlan(
 
     const baseTag = safeString(pageData.page.base).replace(/[\r\n]+/g, ' ');
     const nonChar = safeString(pageData.page.non_character).replace(/[\r\n]+/g, ' ');
-    const characters = extractCharactersFromPanels(pageData.panels);
+    const characters = isComicPageV1(pageData)
+      ? extractCharactersFromV1(pageData)
+      : extractCharactersFromPanels(pageData.panels);
 
     images.push({
       position,

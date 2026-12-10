@@ -398,6 +398,10 @@ export async function generateFromRecipe(
   const savedPaths: string[] = [];
   const total = insertions.length;
   const keepOnFailure = typeof options.onPage === 'function';
+  const comicTextMode =
+    request.comicTextMode === 'overlay' || request.comicTextMode === 'none'
+      ? request.comicTextMode
+      : 'draw';
 
   await options.onPlan?.(planToPublic(insertions));
 
@@ -422,6 +426,7 @@ export async function generateFromRecipe(
         negative: insertion.negative,
         characters: insertion.characters,
         comic: insertion.comic,
+        comicTextMode,
         size,
         width: explicit?.width,
         height: explicit?.height,

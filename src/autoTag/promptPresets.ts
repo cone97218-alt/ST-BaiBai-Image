@@ -14,8 +14,19 @@ import {
   COMIC_THINKING_PROMPT,
   COMIC_OUTPUT_CHECK,
 } from './promptDefaults';
+import {
+  COMIC_CRAFT,
+  COMIC_BOARD_RELAY,
+  COMIC_BOARD_WINDOWS,
+  COMIC_BOARD_BLACKFLOW,
+  COMIC_BOARD_STAGGER,
+  COMIC_BOARD_COLLAGE,
+  COMIC_BOARD_BURST,
+  COMIC_BOARD_BREAKOUT,
+} from './comicBoards';
 
 export * from './promptDefaults';
+export * from './comicBoards';
 
 export type PromptEntryKind = 'text' | 'marker' | 'variant';
 
@@ -188,6 +199,15 @@ export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
       kind: 'text',
       builtin: true,
       content: COMIC_DIRECTOR_PROMPT,
+    },
+    {
+      id: 'craft',
+      name: '分镜法',
+      enabled: true,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_CRAFT,
     },
     {
       id: 'm_card',
@@ -428,19 +448,20 @@ NSFW 成人全开模式（严格遵循 6 点精准标定准则）：
           id: 'adaptive',
           label: '自适应日漫气泡',
           content: `[BUBBLE: ADAPTIVE]
-日漫气泡与文字演出契约：
-1. 标点与类型转译：
-   - 「……」➔ BubbleType: 通常吹き出し, Layout: 縦書き, Text: ……
-   - 「……！！」➔ BubbleType: 叫び吹き出し / ギザギザ吹き出し, Layout: 縦書き, Text: ……！！
-   - *……* 或 （……） ➔ BubbleType: 思考の吹き出し, Layout: 縦書き, Text: ……
-   - 【……】➔ SFX: 擬音, 吹き出しなし, Text: ……
-   - {……} ➔ BubbleType: ナレーション枠, Layout: 横書き, Text: ……（仅限客观叙述或时空提示）
+日漫气泡与文字演出契约（只写进 texts，不写进 positive / description）：
+1. 类型与方向：
+   - 「……」→ kind: speech, layout: vertical
+   - 「……！！」→ kind: speech, layout: vertical（叫び / ギザギザ只作画面描述，不写 Text:）
+   - *……* 或 （……）→ kind: thought, layout: vertical
+   - 【……】→ kind: sfx, layout: horizontal
+   - {……} → kind: narration, layout: horizontal（仅限客观叙述或时空提示）
 2. 排版与方向：
-   - 角色对白与心声采用日漫縦書き（列序右→左），外语对白、道具字与旁白采用横書き；
-   - 尖尾指向发言人口元，先读右上，后读左下。
-3. 原句保留与拆分：
-   - 台词原文放在末尾 Text:，禁止外包引号括号，严禁在 Text: 后追加视觉标签；
-   - 长对白按呼吸停顿拆成连环气泡；同格同一人物多句在 positive 说明气泡位置，单个 Text: 内用空行分隔多句。`,
+   - 角色对白与心声默认 vertical（列序右→左）；外语对白、道具字与旁白用 horizontal。
+   - 尖尾指向发言人口元；先读右上，后读左下。
+3. texts 写法：
+   - 一句一个对象：{ "text": "原句", "kind": "speech", "speaker": "C1", "side": "right", "layout": "vertical" }
+   - 原句不加 Text:，不外包引号括号，不追加视觉标签。
+   - 长对白按呼吸停顿拆成多个 text；同格同一人物多句用多个 text，speaker 相同。`,
         },
         {
           id: 'none',
@@ -476,6 +497,70 @@ NSFW 成人全开模式（严格遵循 6 点精准标定准则）：
       kind: 'text',
       builtin: true,
       content: COMIC_OUTPUT_CHECK,
+    },
+    // 整页示范：默认关闭，用户按需打开；每个都是独立 few-shot。
+    {
+      id: 'boardRelay',
+      name: '版式示范：局部接力',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_RELAY,
+    },
+    {
+      id: 'boardWindows',
+      name: '版式示范：窗格叠全身',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_WINDOWS,
+    },
+    {
+      id: 'boardBlackflow',
+      name: '版式示范：黑页流体',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_BLACKFLOW,
+    },
+    {
+      id: 'boardStagger',
+      name: '版式示范：错位长条',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_STAGGER,
+    },
+    {
+      id: 'boardCollage',
+      name: '版式示范：心理拼贴',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_COLLAGE,
+    },
+    {
+      id: 'boardBurst',
+      name: '版式示范：小格铺垫',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_BURST,
+    },
+    {
+      id: 'boardBreakout',
+      name: '版式示范：出格',
+      enabled: false,
+      role: 'system',
+      kind: 'text',
+      builtin: true,
+      content: COMIC_BOARD_BREAKOUT,
     },
     {
       id: 'prefill',

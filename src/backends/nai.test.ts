@@ -590,6 +590,82 @@ describe('buildNaiParameters', () => {
     expect(v4Neg.caption.char_captions[0].char_caption).toBe('long hair');
     expect(v4Neg.caption.char_captions[1].char_caption).toBe('short');
   });
+
+  it('v1: 逐格描述进 base，角色去重，overlay 不把对白发给 NAI', () => {
+    const comicData = {
+      format: 'nai5-comic' as const,
+      version: 1 as const,
+      page: { base: 'comic, 4 panels, full color' },
+      characters: [
+        { id: 'C1', positive: 'boy, catboy, amber eyes' },
+        { id: 'C2', positive: 'boy, blond hair, blue eyes' },
+      ],
+      panels: [
+        {
+          id: 'P1',
+          box: 'top left',
+          description: 'the catboy bowing',
+          cast: ['C1'],
+          texts: [{ text: '晚上好。', kind: 'speech' as const, speaker: 'C1', side: 'right' as const }],
+        },
+        {
+          id: 'P2',
+          box: 'top right',
+          description: 'the blond noble sitting',
+          cast: ['C2'],
+        },
+      ],
+    };
+
+    const p = buildNaiParameters(nai({ model: 'nai-diffusion-5-full' }), {
+      prompt: 'comic, 4 panels, full color',
+      comic: comicData,
+      comicTextMode: 'overlay',
+      seed: 42,
+    });
+
+    const v4Prompt = p.v4_prompt as {
+      caption: {
+        base_caption: string;
+        char_captions: Array<{ char_caption: string; centers: Array<{ x: number; y: number }> }>;
+      };
+    };
+    expect(v4Prompt.caption.base_caption).toContain('panel 1: the catboy bowing');
+    expect(v4Prompt.caption.base_caption).toContain('panel 2: the blond noble sitting');
+    expect(v4Prompt.caption.base_caption).not.toContain('晚上好');
+    expect(v4Prompt.caption.base_caption).not.toContain('top left');
+    expect(v4Prompt.caption.char_captions).toHaveLength(2);
+    expect(v4Prompt.caption.char_captions.map(c => c.char_caption)).toEqual([
+      'boy, catboy, amber eyes',
+      'boy, blond hair, blue eyes',
+    ]);
+  });
+
+  it('v1: draw 模式把对白拼进对应格', () => {
+    const comicData = {
+      format: 'nai5-comic' as const,
+      version: 1 as const,
+      page: { base: 'comic, 2 panels' },
+      characters: [{ id: 'C1', positive: 'boy, catboy' }],
+      panels: [
+        {
+          id: 'P1',
+          box: 'top half',
+          description: 'the catboy bowing',
+          cast: ['C1'],
+          texts: [{ text: '晚上好。', kind: 'speech' as const, side: 'right' as const }],
+        },
+      ],
+    };
+    const p = buildNaiParameters(nai({ model: 'nai-diffusion-5-full' }), {
+      prompt: 'comic, 2 panels',
+      comic: comicData,
+      comicTextMode: 'draw',
+      seed: 42,
+    });
+    const base = (p.v4_prompt as { caption: { base_caption: string } }).caption.base_caption;
+    expect(base).toContain('speech bubble on the right with text: 晚上好。');
+  });
 });
 
 describe('skipCfgAboveSigma', () => {

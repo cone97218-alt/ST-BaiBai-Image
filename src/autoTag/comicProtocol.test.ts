@@ -197,4 +197,53 @@ describe('comicProtocol - parseComicPlan', () => {
     expect(plan.changes[0].field).toBe('new');
     expect(plan.changes[0].position).toBe('P1');
   });
+
+  it('parses v1: top-level characters, panel box/texts/cast preserved', () => {
+    const raw = `<image>
+{
+  "format": "nai5-comic",
+  "version": 1,
+  "page": { "base": "comic, 4 panels, full color" },
+  "characters": [
+    { "id": "C1", "name": "郁森", "ref": "the catboy", "positive": "boy, catboy, amber eyes" },
+    { "id": "C2", "name": "卢卡斯", "ref": "the blond noble", "positive": "boy, blond hair, blue eyes" }
+  ],
+  "panels": [
+    {
+      "id": "P1",
+      "box": "top left",
+      "description": "medium panel, the catboy bowing",
+      "cast": ["C1"],
+      "texts": [{ "text": "晚上好。", "kind": "speech", "speaker": "C1", "side": "right" }]
+    },
+    {
+      "id": "P2",
+      "box": "top right",
+      "description": "medium panel, the blond noble sitting",
+      "cast": ["C2"],
+      "texts": ["……推荐信我看过了。"]
+    }
+  ]
+}
+</image>`;
+
+    const plan = parseComicPlan(raw, mockSegments, 1, 2);
+    expect(plan.images).toHaveLength(1);
+    const page = plan.images[0];
+    expect(page.tag).toBe('comic, 4 panels, full color');
+    expect(page.characters).toEqual([
+      { name: '郁森', tag: 'boy, catboy, amber eyes', nl: '' },
+      { name: '卢卡斯', tag: 'boy, blond hair, blue eyes', nl: '' },
+    ]);
+    const comic = page.comic as {
+      characters: unknown[];
+      panels: Array<{ box: string; description: string; cast: string[]; texts: unknown[] }>;
+    };
+    expect(comic.characters).toHaveLength(2);
+    expect(comic.panels[0].box).toBe('top left');
+    expect(comic.panels[0].description).toContain('catboy bowing');
+    expect(comic.panels[0].cast).toEqual(['C1']);
+    expect(comic.panels[0].texts).toHaveLength(1);
+    expect(comic.panels[1].texts).toEqual(['……推荐信我看过了。']);
+  });
 });

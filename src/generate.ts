@@ -22,7 +22,8 @@
  * 故 decideSeed 单独导出:调用方先定种子(埋点需要它)、再把它显式传进来。
  */
 
-import type { ComicPageData } from '@/autoTag/comicProtocol';
+import type { ComicPage } from '@/autoTag/comicProtocol';
+import type { ComicTextMode } from '@/autoTag/comicCompile';
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { comfySimpleParams, composeNegative, composePositive, validateSimpleConfig, type SimpleGenValues } from '@/backends/comfyTemplates';
 import { generateComfyImage, randomSeed, type ComfyImageResult } from '@/backends/comfyui';
@@ -43,7 +44,9 @@ export interface GenerateInput {
   /** NAI 4.5/V5 原生多角色提示;ComfyUI 不支持(见 charactersApplied)。 */
   characters?: ImageCharacterPrompt[];
   /** 漫画分镜结构数据(仅 NAI 漫画模式产生) */
-  comic?: ComicPageData;
+  comic?: ComicPage;
+  /** 漫画文字模式：draw = NAI 画进图；overlay/none = 不发给 NAI。缺省 draw。 */
+  comicTextMode?: ComicTextMode;
   /**
    * 画幅方向;缺省竖屏。具体像素取渠道配置里的横竖尺寸。
    * 渠道锁定了方向(activeOrientationLock)时一律按锁定方向出,这里传什么都不算数。
@@ -236,6 +239,7 @@ export async function generateImage(
           nl: input.nl ?? '',
           characters,
           comic: input.comic,
+          comicTextMode: input.comicTextMode,
           seed: input.seed,
           size,
           width: explicit?.width,
