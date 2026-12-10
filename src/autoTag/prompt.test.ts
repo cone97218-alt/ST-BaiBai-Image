@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { autoTagProfile, buildAutoTagMessages, expandNlSections } from '@/autoTag/prompt';
 import {
   activeComfyPreset,
-  BUILTIN_NAI_COMIC_PRESET,
+  BUILTIN_NAI_COMIC_B_PRESET,
   DEFAULT_NAI_V5_SPEC,
   DEFAULT_NAI_V5_THINKING,
   settings,
@@ -1022,7 +1022,7 @@ describe('auto tag prompt', () => {
   });
 
   it('respects active variant selection and enabled toggle in comic presets', async () => {
-    const customComicPreset = structuredClone(BUILTIN_NAI_COMIC_PRESET);
+    const customComicPreset = structuredClone(BUILTIN_NAI_COMIC_B_PRESET);
     customComicPreset.id = 'custom_comic_test';
 
     // Switch colorMode to monochrome and rating to nsfw
