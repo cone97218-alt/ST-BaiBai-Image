@@ -1001,17 +1001,17 @@ describe('auto tag prompt', () => {
       settings.defaultBackend = 'nai';
       const messages = await buildAutoTagMessages(context(), 1, options, null);
 
-      expect(messages.some(m => m.content.includes('[ROLE: COMIC-DIRECTOR]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[角色身份、外观与连续性]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[COLOR-MODE: FULL-COLOR]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[RATING-DECISION: SFW]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[PANEL-PACING: SHOUNEN-ACTION]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[GUTTER: BLEED]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[BUBBLE: ADAPTIVE]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('format 固定为 nai5-comic'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[COMIC-PRODUCTION-DIRECTIVE]'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 总控：分镜导演与漫改拆解'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 角色：出场与外观'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 色彩模式：全彩漫画'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 分级标定：NSFW 成人全开'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 分镜风格：肉感本子'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 留白风格：天地出血'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 气泡风格：自适应横排气泡'))).toBe(true);
+      expect(messages.some(m => m.content.includes('nai5-comic'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 页面规划与思维链'))).toBe(true);
       expect(messages.some(m => m.content.includes('漫画生成页数必须在 1～3 页之间'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[FINAL-OUTPUT-CHECK]'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 输出检查'))).toBe(true);
 
       const last = messages[messages.length - 1];
       expect(last.role).toBe('assistant');
@@ -1052,12 +1052,12 @@ describe('auto tag prompt', () => {
       settings.defaultBackend = 'nai';
       const messages = await buildAutoTagMessages(context(), 1, options, null);
 
-      expect(messages.some(m => m.content.includes('[COLOR-MODE: MONOCHROME]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[COLOR-MODE: FULL-COLOR]'))).toBe(false);
-      expect(messages.some(m => m.content.includes('[RATING-DECISION: NSFW]'))).toBe(true);
-      expect(messages.some(m => m.content.includes('[RATING-DECISION: SFW]'))).toBe(false);
+      expect(messages.some(m => m.content.includes('# 色彩模式：黑白网点漫'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 色彩模式：全彩漫画'))).toBe(false);
+      expect(messages.some(m => m.content.includes('# 分级标定：NSFW 成人全开'))).toBe(true);
+      expect(messages.some(m => m.content.includes('# 分级标定：SFW 适龄日常'))).toBe(false);
       // bubbleStyle is disabled
-      expect(messages.some(m => m.content.includes('[BUBBLE:'))).toBe(false);
+      expect(messages.some(m => m.content.includes('# 气泡风格'))).toBe(false);
     } finally {
       settings.defaultBackend = oldBackend;
     }

@@ -8,12 +8,8 @@ import {
   DEFAULT_PREFILL_PROMPT,
   DEFAULT_NAI_SINGLE_CONTRACT,
   DEFAULT_COMFY_SINGLE_CONTRACT,
-  COMIC_DIRECTOR_PROMPT,
-  COMIC_CHARS_RULE,
-  COMIC_OUTPUT_SYNTAX,
-  COMIC_THINKING_PROMPT,
-  COMIC_OUTPUT_CHECK,
 } from './promptDefaults';
+import DEFAULT_COMIC_PRESET_JSON from './comicPreset.json';
 import {
   COMIC_CRAFT,
   COMIC_BOARD_RELAY,
@@ -175,403 +171,40 @@ export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
   ],
 };
 
+function withComicDefaultExtras(entries: PromptEntry[]): PromptEntry[] {
+  const out = [...entries];
+  const director = out.findIndex(entry => entry.id === 'director');
+  out.splice(director >= 0 ? director + 1 : 0, 0, {
+    id: 'craft',
+    name: '分镜法',
+    enabled: true,
+    role: 'system',
+    kind: 'text',
+    builtin: true,
+    content: COMIC_CRAFT,
+  });
+  const boards: PromptEntry[] = [
+    { id: 'boardRelay', name: '版式示范：局部接力', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_RELAY },
+    { id: 'boardWindows', name: '版式示范：窗格叠全身', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_WINDOWS },
+    { id: 'boardBlackflow', name: '版式示范：黑页流体', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BLACKFLOW },
+    { id: 'boardStagger', name: '版式示范：错位长条', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_STAGGER },
+    { id: 'boardCollage', name: '版式示范：心理拼贴', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_COLLAGE },
+    { id: 'boardBurst', name: '版式示范：小格铺垫', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BURST },
+    { id: 'boardBreakout', name: '版式示范：出格', enabled: false, role: 'system', kind: 'text', builtin: true, content: COMIC_BOARD_BREAKOUT },
+  ];
+  const prefill = out.findIndex(entry => entry.id === 'prefill');
+  out.splice(prefill >= 0 ? prefill : out.length, 0, ...boards);
+  return out;
+}
+
 export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
+  ...(DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset),
   id: 'builtin_nai_comic',
-  name: 'NAI 漫画导演预设',
+  name: '漫画-本子',
   backend: 'nai',
   mode: 'comic',
   builtin: true,
-  entries: [
-    {
-      id: 'jb',
-      name: '破限词',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: DEFAULT_JAILBREAK_PROMPT,
-    },
-    {
-      id: 'director',
-      name: '总控：分镜导演',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_DIRECTOR_PROMPT,
-    },
-    {
-      id: 'craft',
-      name: '分镜法',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_CRAFT,
-    },
-    {
-      id: 'm_card',
-      name: '角色卡设定',
-      enabled: true,
-      role: 'system',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'charCard',
-    },
-    {
-      id: 'm_persona',
-      name: '用户角色描述',
-      enabled: true,
-      role: 'system',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'persona',
-    },
-    {
-      id: 'm_wi',
-      name: '世界书',
-      enabled: true,
-      role: 'system',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'worldInfo',
-    },
-    {
-      id: 'm_lib',
-      name: '角色固定外貌库',
-      enabled: true,
-      role: 'user',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'library',
-    },
-    {
-      id: 'm_hist',
-      name: '历史上下文',
-      enabled: true,
-      role: 'user',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'history',
-    },
-    {
-      id: 'm_target',
-      name: '目标正文',
-      enabled: true,
-      role: 'user',
-      kind: 'marker',
-      builtin: true,
-      markerKey: 'target',
-    },
-    {
-      id: 'colorMode',
-      name: '色彩模式',
-      enabled: true,
-      role: 'system',
-      kind: 'variant',
-      builtin: true,
-      variantKey: 'colorMode',
-      activeVariantId: 'fullColor',
-      variants: [
-        {
-          id: 'fullColor',
-          label: '全彩漫画',
-          content: `[COLOR-MODE: FULL-COLOR]
-全彩漫画模式：
-- 人物保持固有设定发色、瞳色、服装与配饰颜色。
-- 页面按实际场景使用 full color 及适用的光影视觉词。
-- 各格背景与人物受光采用所属场景的光影条件。`,
-        },
-        {
-          id: 'monochrome',
-          label: '黑白脱色',
-          content: `[COLOR-MODE: MONOCHROME]
-黑白漫画脱色模式：
-- 禁止具体色彩词；blue/brown/pink/red/黄/青/赤 等一律转成 dark/light/white/black/gray 等灰阶明暗词。
-- 页面描述必须带介质词：モノクロ, グレースケール, スクリーントーン。不要写 full color，不要写 warm light 等带色相词。
-- 自适应调用黑白介质、网点纸（スクリーントーン）、細い線、強いコントラスト。各格只写光源方向和明暗。`,
-        },
-      ],
-    },
-    {
-      id: 'charsRule',
-      name: '角色：出场与外观',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_CHARS_RULE,
-    },
-    {
-      id: 'rating',
-      name: '分级标定',
-      enabled: true,
-      role: 'system',
-      kind: 'variant',
-      builtin: true,
-      variantKey: 'rating',
-      activeVariantId: 'sfw',
-      variants: [
-        {
-          id: 'sfw',
-          label: 'SFW 适龄日常',
-          content: `[RATING-DECISION: SFW]
-SFW 适龄日常模式：
-- 普通日常叙事、对话交锋、战斗冒险、伤痕战损、轻度着装暴露或泳装（无主要性器官裸露）。
-- 聚焦人物表情、肢体动势与场景构图。`,
-        },
-        {
-          id: 'nsfw',
-          label: 'NSFW 成人全开',
-          content: `[RATING-DECISION: NSFW]
-NSFW 成人全开模式（严格遵循 6 点精准标定准则）：
-1. 角色神态与表情：
-   - 情欲反应必须落到明确视觉标签：blush, embarrassed, open mouth, heavy breathing, half-closed eyes, tears, ahegao, saliva, drooling 等，禁止空泛中性表情。
-2. 标准体位与姿势：
-   - 必须使用标准 Danbooru/日漫体位标签（如 missionary, cowgirl position, doggystyle, mating press, suspended congress, piledriver, standing sex 等），严禁自造模糊动作短语。
-3. 体液交互：
-   - 写明可见附着面与状态（如 sweat, vaginal fluids on thighs, semen on abdomen, bodily fluids, dripping 等）。
-4. 衣物脱卸边界（严防隔衣穿模与凭空全裸）：
-   - 每件离开原位的衣物必须写清还穿在谁身上、褪到身体哪一截、挡住什么（如 skirt pulled up to waist, panties pulled aside exposing pussy, shirt unbuttoned to collarbone 等）。正文明确隔衣时才写 through clothes。
-5. 可见器官零件（严防只写裸体）：
-   - 画面可见对应部位时必须写出具体零件标签（breasts, nipples, areolae, penis, erect penis, pussy, clitoris, labia, testicles, anus）。被衣物、头发或手遮挡时写遮挡物，不凭空发明。本格核心焦点可微权（如 1.15::nipples::）。
-6. 骨盆挂载与人体工学（防悬浮、穿模与吞人）：
-   - 外露器官根部必须明确长在骨盆/胯部；抚摸、插入写明相对空间与接触路径；写清高低差与身体承托（谁坐/躺/站/跪）；施动者手部必须有着力点；特写镜头必须保留一条锚定肢体或承托面，防人物被背景吞掉。`,
-        },
-      ],
-    },
-    {
-      id: 'panelStyle',
-      name: '分镜风格',
-      enabled: true,
-      role: 'system',
-      kind: 'variant',
-      builtin: true,
-      variantKey: 'panelStyle',
-      activeVariantId: 'shounen',
-      variants: [
-        {
-          id: 'shounen',
-          label: '少年热血',
-          content: `[PANEL-PACING: SHOUNEN-ACTION]
-正统日漫 コマ割り (Komawari) 少年热血分镜文法：
-- 核心动势格显著扩大（大通栏或斜切大格占用半页以上空间）；
-- 相邻画格强对撞，采用大角度斜切边框；视线激烈跳跃，动作与冲击力优先；
-- 绘图词使用：大きな主コマ, 斜めに切った枠, 激しい動き, 半ページ以上の大コマ, スピード線, dynamic action, dutch angle。`,
-        },
-        {
-          id: 'seinen',
-          label: '青年悬疑',
-          content: `[PANEL-PACING: SEINEN-SUSPENSE]
-正统日漫 青年悬疑/写实分镜文法：
-- 采用宽画幅横向长视线格；节奏凝重克制，多层级微表情与眼神阴影特写；
-- 强调细节物证与视线错落，制造戏剧性停顿与压迫感；
-- 绘图词使用：横長のコマ, 接写, 目の影, 重い間, cinematic lighting, dramatic shadows。`,
-        },
-        {
-          id: 'shoujo',
-          label: '恋爱少女',
-          content: `[PANEL-PACING: DECORATIVE-SHOUJO]
-装饰系少女漫分镜文法：
-- 画格边框可带花卉、羽毛、星屑或柔化纹样；
-- 格间点缀散花与光点粒子，人物可溢出画格与装饰交织（コマからはみ出す人物）；
-- 竖向全身与情感特写多用，强调服饰发丝流动与优雅感；
-- 绘图词使用：装飾フレーム, 花・羽・星屑, 柔らかな光, soft focus, sparkling background。`,
-        },
-        {
-          id: 'eromanga',
-          label: '肉感本子',
-          content: `[PANEL-PACING: EROMANGA-DOUJINSHI]
-成人同人志分镜与构图文法：
-- 主客体互动大画格：每页必设一处核心主画格，完整呈现互动全貌与肢体纠缠；
-- 嵌入式局部切入小格（Insert Cut-in / 挿入コマ）：在大格边角紧贴极近特写小格，收束视觉焦点至敏感接触部位或失神神态；
-- 身体曲线贴合格（Body Contour Framing）：边框顺应卧躺、仰面或交缠线条作动态贴合；
-- 绘图词使用：大きな主コマ, 挿入コマ, 接写, 肉感的な構図, close-up on contact, expressive eyes。`,
-        },
-        {
-          id: 'yonkoma',
-          label: '经典四格',
-          content: `[PANEL-PACING: 4-KOMA]
-经典四格漫画规范分镜：
-- 严格起承转结（起・承・転・結）节奏，垂直四格阶梯布局，等宽矩形框；
-- 边界清晰稳定，节奏工整。`,
-        },
-      ],
-    },
-    {
-      id: 'gutterStyle',
-      name: '留白风格',
-      enabled: true,
-      role: 'system',
-      kind: 'variant',
-      builtin: true,
-      variantKey: 'gutterStyle',
-      activeVariantId: 'bleed',
-      variants: [
-        {
-          id: 'bleed',
-          label: '天地出血',
-          content: `[GUTTER: BLEED]
-留白与出血：天头地脚贴边无白边，同行超窄紧凑间距，跨段宽间距，关键格允许单侧出血（タチキリ）。`,
-        },
-        {
-          id: 'boxed',
-          label: '全封闭内枠',
-          content: `[GUTTER: BOXED]
-留白与出血：经典单行本规整内陷，四周保留均匀外白边安全内框（基本枠/囲みコマ）。`,
-        },
-        {
-          id: 'none',
-          label: '沉浸全出血',
-          content: `[GUTTER: NONE]
-留白与出血：全画格向四周极限延伸至画布边缘，无边框全出血（Full Bleed），相邻画格由清晰分隔线或构图边界区分。`,
-        },
-        {
-          id: 'thickInk',
-          label: '纯黑线密着',
-          content: `[GUTTER: THICK-INK]
-留白与出血：全幅零白留白，完全由粗黑墨线（太い黒い仕切り線, 太いインクの枠）密着切分。`,
-        },
-      ],
-    },
-    {
-      id: 'bubbleStyle',
-      name: '气泡风格',
-      enabled: true,
-      role: 'system',
-      kind: 'variant',
-      builtin: true,
-      variantKey: 'bubbleStyle',
-      activeVariantId: 'adaptive',
-      variants: [
-        {
-          id: 'adaptive',
-          label: '自适应日漫气泡',
-          content: `[BUBBLE: ADAPTIVE]
-日漫气泡与文字演出契约（只写进 texts，不写进 positive / description）：
-1. 类型与方向：
-   - 「……」→ kind: speech, layout: vertical
-   - 「……！！」→ kind: speech, layout: vertical（叫び / ギザギザ只作画面描述，不写 Text:）
-   - *……* 或 （……）→ kind: thought, layout: vertical
-   - 【……】→ kind: sfx, layout: horizontal
-   - {……} → kind: narration, layout: horizontal（仅限客观叙述或时空提示）
-2. 排版与方向：
-   - 角色对白与心声默认 vertical（列序右→左）；外语对白、道具字与旁白用 horizontal。
-   - 尖尾指向发言人口元；先读右上，后读左下。
-3. texts 写法：
-   - 一句一个对象：{ "text": "原句", "kind": "speech", "speaker": "C1", "side": "right", "layout": "vertical" }
-   - 原句不加 Text:，不外包引号括号，不追加视觉标签。
-   - 长对白按呼吸停顿拆成多个 text；同格同一人物多句用多个 text，speaker 相同。`,
-        },
-        {
-          id: 'none',
-          label: '纯画面无对白',
-          content: `[BUBBLE: NONE]
-无气泡模式：全篇不安排对白气泡与文字，纯靠画面镜头语言、肢体动作与面部神态叙事。`,
-        },
-      ],
-    },
-    {
-      id: 'outputSyntax',
-      name: '语法：输出协议',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_OUTPUT_SYNTAX,
-    },
-    {
-      id: 'thinking',
-      name: '页面规划与思维链',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_THINKING_PROMPT,
-    },
-    {
-      id: 'outputCheck',
-      name: '输出检查：页面完整性',
-      enabled: true,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_OUTPUT_CHECK,
-    },
-    // 整页示范：默认关闭，用户按需打开；每个都是独立 few-shot。
-    {
-      id: 'boardRelay',
-      name: '版式示范：局部接力',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_RELAY,
-    },
-    {
-      id: 'boardWindows',
-      name: '版式示范：窗格叠全身',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_WINDOWS,
-    },
-    {
-      id: 'boardBlackflow',
-      name: '版式示范：黑页流体',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_BLACKFLOW,
-    },
-    {
-      id: 'boardStagger',
-      name: '版式示范：错位长条',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_STAGGER,
-    },
-    {
-      id: 'boardCollage',
-      name: '版式示范：心理拼贴',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_COLLAGE,
-    },
-    {
-      id: 'boardBurst',
-      name: '版式示范：小格铺垫',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_BURST,
-    },
-    {
-      id: 'boardBreakout',
-      name: '版式示范：出格',
-      enabled: false,
-      role: 'system',
-      kind: 'text',
-      builtin: true,
-      content: COMIC_BOARD_BREAKOUT,
-    },
-    {
-      id: 'prefill',
-      name: '预填充',
-      enabled: true,
-      role: 'assistant',
-      kind: 'text',
-      builtin: true,
-      content: '<thinking>\n- 角色DNA:',
-    },
-  ],
+  entries: withComicDefaultExtras((DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset).entries),
 };
 
 export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
