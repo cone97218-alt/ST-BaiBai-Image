@@ -183,6 +183,13 @@
   backdrop-filter: blur(3px);
 }
 
+/* 整屏工作台(提示词预设管理器)不要 backdrop-filter:
+   全屏 blur 会让 WebView 每次开合都重合成整页,表现为界面闪一下。 */
+.bbi-modal-mask-full {
+  backdrop-filter: none;
+  background: var(--bbi-bg, var(--bbi-overlay));
+}
+
 .bbi-modal {
   width: 100%;
   max-width: 520px;

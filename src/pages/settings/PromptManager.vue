@@ -1282,6 +1282,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 .bbi-pm-entry-card.is-dragging {
   border-color: var(--bbi-accent);
   box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 .bbi-pm-entry-list.is-dragging {
   cursor: grabbing;
