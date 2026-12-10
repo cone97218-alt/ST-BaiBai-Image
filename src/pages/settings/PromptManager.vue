@@ -602,26 +602,6 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
       <header class="bbi-modal-head bbi-pm-head">
         <div class="bbi-pm-title-group">
           <span class="bbi-modal-title">{{ scope === 'text' ? '文字预设管理器' : '提示词预设管理器' }}</span>
-          <div class="bbi-pm-scope" role="tablist" aria-label="预设类型">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="scope === 'image'"
-              :class="{ 'is-on': scope === 'image' }"
-              @click="scope = 'image'"
-            >
-              图片预设
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="scope === 'text'"
-              :class="{ 'is-on': scope === 'text' }"
-              @click="scope = 'text'"
-            >
-              文字预设
-            </button>
-          </div>
           <span v-if="scope === 'image'" class="bbi-pm-mode-badge" :class="isComicMode ? 'is-comic' : 'is-single'">
             {{ currentBackend === 'nai' ? 'NAI' : 'ComfyUI' }} · {{ isComicMode ? '漫画模式' : '单图模式' }}
           </span>
@@ -1116,8 +1096,8 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 }
 
 .bbi-pm-mode-badge.is-text {
-  background: rgba(16, 185, 129, 0.16);
-  color: #10b981;
+  background: rgba(125, 146, 125, 0.16);
+  color: #7d927d;
 }
 
 .bbi-pm-mode-badge {

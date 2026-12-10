@@ -109,7 +109,7 @@ describe('文字预设公开接口', () => {
     const preset = getTextPreset('builtin_text_radio');
     expect(preset?.builtin).toBe(true);
     expect(preset?.entries.length).toBeGreaterThan(3);
-    expect(preset?.entries.some(entry => entry.markerKey === 'request')).toBe(true);
+    expect(preset?.entries.some(entry => entry.markerKey === 'target')).toBe(true);
   });
 
   it('保存用户预设会写入设置并激活', () => {
@@ -147,6 +147,6 @@ describe('文字预设公开接口', () => {
     expect(deleteTextPreset('builtin_text_radio')).toBe(false);
     const restored = resetTextPreset('builtin_text_radio');
     expect(restored?.builtin).toBe(true);
-    expect(restored?.entries.some(entry => entry.markerKey === 'request')).toBe(true);
+    expect(restored?.entries.some(entry => entry.markerKey === 'target')).toBe(true);
   });
 });

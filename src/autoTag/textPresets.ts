@@ -26,8 +26,8 @@ export interface TextPromptPreset {
   entries: PromptEntry[];
 }
 
-/** 文字预设可用的插槽。历史/角色/世界书负责上下文，request 负责这次的任务与随机种子。 */
-export const TEXT_MARKER_KEYS = ['charCard', 'persona', 'worldInfo', 'history', 'request'] as const;
+/** 文字预设可用的插槽：角色卡 / 用户描述 / 世界书 / 历史上下文 / 目标正文。 */
+export const TEXT_MARKER_KEYS = ['charCard', 'persona', 'worldInfo', 'history', 'target'] as const;
 export type TextMarkerKey = (typeof TEXT_MARKER_KEYS)[number];
 
 function textEntry(id: string, name: string, role: PromptEntry['role'], content: string): PromptEntry {
@@ -87,8 +87,8 @@ function buildTextPreset(
       markerEntry('charCard', '角色卡设定', 'charCard'),
       markerEntry('persona', '用户角色描述', 'persona'),
       markerEntry('worldInfo', '世界书', 'worldInfo'),
-      markerEntry('history', '最近剧情', 'history'),
-      markerEntry('request', '本集要求', 'request'),
+      markerEntry('history', '历史上下文', 'history'),
+      markerEntry('target', '目标正文', 'target'),
     ].map(entry => ({ ...entry, builtin: true })),
   };
 }
@@ -183,7 +183,10 @@ export function normalizeTextPromptPresets(
       if (!Array.isArray(o.entries)) continue;
       for (let j = 0; j < o.entries.length; j += 1) {
         const entry = normalizePromptEntry(o.entries[j], j);
-        if (entry) entries.push(entry);
+        if (!entry) continue;
+        // 旧版文字预设把这次需求叫 request；0.6.1 起统一叫 target（目标正文）。
+        if (entry.kind === 'marker' && entry.markerKey === 'request') entry.markerKey = 'target';
+        entries.push(entry);
       }
       presets.push({
         id,

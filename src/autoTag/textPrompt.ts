@@ -93,9 +93,9 @@ export async function buildTextMessages(
     .join('\n\n');
 
   const requestBlock = [
-    '--- 本次任务｜留声 ---',
+    '--- 目标正文｜本次需求 ---',
     brief || '没有额外要求：按预设的体裁和语气，自行选一个具体的场景写。',
-    `随机种子：${seed}（同一个种子尽量保持相同的场景与人物关系；换个种子就换一套）`,
+    `随机种子：${seed}（同一个种子更容易得到相近的场景与人物关系；换个种子就换一套）`,
     '只输出契约要求的内容，不要解释、不要自我评价、不要重复这段任务说明。',
   ].join('\n');
 
@@ -140,11 +140,12 @@ export async function buildTextMessages(
       case 'library':
         if (memory?.text) content = `--- 柏宝书角色参考 ---\n${memory.text}`;
         break;
-      case 'request':
+      case 'target':
+        // 目标正文 = 这次新建页输入的临时需求 + 随机种子，不是最近剧情。
         content = requestBlock;
         break;
-      case 'target':
-        // 文字预设不使用「目标正文」；出现时按本次任务处理，避免条目静默失效。
+      case 'request':
+        // 0.6.0 的旧名字；归一化时已迁到 target，这里只做兜底。
         content = requestBlock;
         break;
     }

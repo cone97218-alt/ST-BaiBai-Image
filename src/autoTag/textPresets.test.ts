@@ -10,11 +10,11 @@ import {
 } from './textPresets';
 
 describe('文字预设', () => {
-  it('内置预设带有 request 插槽和输出契约', () => {
+  it('内置预设带有 target 插槽和输出契约', () => {
     expect(BUILTIN_TEXT_PRESETS.length).toBeGreaterThanOrEqual(4);
     for (const preset of BUILTIN_TEXT_PRESETS) {
       expect(preset.builtin).toBe(true);
-      expect(preset.entries.some(entry => entry.kind === 'marker' && entry.markerKey === 'request')).toBe(true);
+      expect(preset.entries.some(entry => entry.kind === 'marker' && entry.markerKey === 'target')).toBe(true);
       expect(preset.entries.some(entry => entry.kind === 'text' && entry.id === 'contract')).toBe(true);
     }
   });
