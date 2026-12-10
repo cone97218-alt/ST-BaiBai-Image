@@ -26,7 +26,7 @@ export interface TextPromptPreset {
   entries: PromptEntry[];
 }
 
-/** 文字预设可用的插槽：角色卡 / 用户描述 / 世界书 / 历史上下文 / 最近正文 / 本级要求。 */
+/** 文字预设可用的插槽：角色卡 / 用户描述 / 世界书 / 历史上下文 / 最近正文 / 本集要求。 */
 export const TEXT_MARKER_KEYS = [
   'charCard',
   'persona',
@@ -98,7 +98,7 @@ function buildTextPreset(
       markerEntry('worldInfo', '世界书', 'worldInfo'),
       markerEntry('library', '历史上下文', 'library'),
       markerEntry('history', '最近正文', 'history'),
-      markerEntry('target', '本级要求', 'target'),
+      markerEntry('target', '本集要求', 'target'),
     ].map(entry => ({ ...entry, builtin: true })),
   };
 }

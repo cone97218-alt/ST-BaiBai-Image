@@ -87,7 +87,7 @@ export async function buildTextMessages(
     .join('\n\n');
 
   const requestBlock = [
-    '--- 本级要求｜本次输入 ---',
+    '--- 本集要求｜本次输入 ---',
     brief || '没有额外要求：按预设的体裁和语气，自行选一个具体的场景写。',
     `随机种子：${seed}（只影响模板留白处的随机发挥；如果角色、历史和要求已经很具体，优先沿用，不要为了种子硬改设定）`,
     '只输出契约要求的内容，不要解释、不要自我评价、不要重复这段任务说明。',
@@ -139,7 +139,7 @@ export async function buildTextMessages(
         }
         break;
       case 'target':
-        // 本级要求 = 这次新建页输入的临时需求 + 随机种子，不是最近正文。
+        // 本集要求 = 这次新建页输入的临时需求 + 随机种子，不是最近正文。
         content = requestBlock;
         break;
       case 'request':
