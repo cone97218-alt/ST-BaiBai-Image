@@ -120,6 +120,32 @@ export function sidecarPathFor(imagePath: string): string {
   return `/user/files/${sidecarFileName(file)}`;
 }
 
+/**
+ * 读侧写。任何失败(404/超时/不是 JSON)都返回 null：老图本来就没有侧写，
+ * 这是预期内的常态，不该报错，也不该拦住图库/灯箱。
+ * 图库页与公开接口共用这一份，避免两边各自超时/校验。
+ */
+export async function readImageSidecar(
+  imagePath: string,
+  timeoutMs = 4000,
+): Promise<BbiImageSidecar | null> {
+  const sidecar = sidecarPathFor(imagePath);
+  if (!sidecar) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(sidecar, { signal: controller.signal });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<BbiImageSidecar>;
+    if (!data || typeof data.prompt !== 'string' || !data.prompt) return null;
+    return data as BbiImageSidecar;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* —— extra 读写（纯函数） —— */
 
 export function readStore(message: STMessage): BbiImageStore | null {
@@ -474,16 +500,18 @@ export async function saveImageResult(
  * 编码路径传过去只会 404,还会被 deleteUserImage 当成「本就不存在」静默吞掉——
  * 症状就是图没删掉、侧写却真删了。
  */
-export async function deleteImageFileOnly(path: string): Promise<void> {
+export async function deleteImageFileOnly(path: string): Promise<boolean> {
   const target = normalizeImagePath(path);
-  await deleteUserImage(target);
+  const existed = await deleteUserImage(target);
   const sidecar = sidecarPathFor(target);
-  if (!sidecar) return;
-  try {
-    await deleteUploadedFile(sidecar);
-  } catch (error) {
-    console.warn('[柏宝绘] 删除侧写元数据失败（留作孤儿）', error);
+  if (sidecar) {
+    try {
+      await deleteUploadedFile(sidecar);
+    } catch (error) {
+      console.warn('[柏宝绘] 删除侧写元数据失败（留作孤儿）', error);
+    }
   }
+  return existed;
 }
 
 /**

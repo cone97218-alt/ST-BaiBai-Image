@@ -18,6 +18,7 @@ vi.mock('@/floor/lightbox', () => ({ openLightbox: vi.fn() }));
 vi.mock('@/floor/storage', () => ({
   readStore: vi.fn(),
   sidecarPathFor: vi.fn(),
+  readImageSidecar: vi.fn().mockResolvedValue(null),
   deleteImageFileOnly: vi.fn(),
 }));
 vi.mock('@/st/context', () => ({ getContext: () => ({ chat: [], name2: 'Alpha' }) }));
@@ -154,7 +155,7 @@ beforeEach(() => {
   );
   // 默认每张 1 KB:体积相关断言用得上,其余用例无副作用
   vi.mocked(probeUserImage).mockResolvedValue({ exists: true, size: 1024 });
-  vi.mocked(deleteImageFileOnly).mockResolvedValue(undefined);
+  vi.mocked(deleteImageFileOnly).mockResolvedValue(true);
   vi.mocked(confirmDialog).mockResolvedValue(true);
 });
 
@@ -393,6 +394,7 @@ describe('gallery multi-select delete', () => {
   it('keeps failed deletions selected and reports them instead of pretending they went', async () => {
     vi.mocked(deleteImageFileOnly).mockImplementation(async path => {
       if (path.endsWith('image-1.png')) throw new Error('EBUSY');
+      return true;
     });
     const root = await selectMode();
     await click(find(root, '.gal-thumb')[0]);

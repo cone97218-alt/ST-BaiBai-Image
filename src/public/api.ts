@@ -4,9 +4,10 @@ import { NaiError } from '@/backends/nai';
 import { ComfyUIError } from '@/backends/comfyui';
 import { backendStatus, decideSeed, generateImage } from '@/generate';
 import type { GenerationMeta } from '@/generationMeta';
-import { saveExternalImage } from '@/floor/storage';
+import { deleteImageFileOnly, readImageSidecar, saveExternalImage } from '@/floor/storage';
+import { listUserImageFolders, listUserImages } from '@/st/images';
 import { getContext } from '@/st/context';
-import { serializeImageTag } from '@/st/imageTagRegex';
+import { formatPromptText, parseImageTagContent, serializeImageTag } from '@/st/imageTagRegex';
 import {
   buildEntryTag,
   charTagLib,
@@ -26,7 +27,10 @@ import {
   type PublicCharacterList,
   type PublicError,
   type PublicErrorCode,
+  type PublicGalleryFolder,
   type PublicGenerateProgress,
+  type PublicImageMeta,
+  type PublicParsedPrompt,
 } from './types';
 
 /**
@@ -333,4 +337,58 @@ async function saveToGallery(
     console.warn('[柏宝绘] 公共接口生成的图片落盘失败（图片本身已返回给调用方）', error);
     return null;
   }
+}
+
+/* —— 图库：第三方不再自己拼路径/读侧写 —— */
+
+/**
+ * 列全部图库目录与文件。**只读**，不改任何状态。
+ * 目录顺序沿用 /api/images/folders；每个目录内的顺序是服务端的日期倒序。
+ */
+export async function listGallery(): Promise<PublicGalleryFolder[]> {
+  const folders = await listUserImageFolders();
+  return Promise.all(
+    folders.map(async name => {
+      const files = await listUserImages(name);
+      return {
+        name,
+        images: files.map(file => ({
+          file,
+          path: `/user/images/${name}/${file}`,
+          src: `/user/images/${encodeURIComponent(name)}/${encodeURIComponent(file)}`,
+        })),
+      };
+    }),
+  );
+}
+
+/** 读某张图的侧写。没有侧写 / 读失败一律 null，让调用方按“老图没有记录”降级。 */
+export async function getImageMeta(path: string): Promise<PublicImageMeta | null> {
+  if (typeof path !== 'string' || !path) return null;
+  const data = await readImageSidecar(path);
+  if (!data) return null;
+  return {
+    prompt: data.prompt,
+    seed: typeof data.seed === 'number' ? data.seed : null,
+    createdAt: typeof data.createdAt === 'number' ? data.createdAt : null,
+    meta: data.meta ?? null,
+  };
+}
+
+/** 删除图片 + 它的侧写。返回 false = 文件本来就不存在。 */
+export async function deleteImage(path: string): Promise<boolean> {
+  if (typeof path !== 'string' || !path) throw publicError('invalid_args', 'path 必须是非空字符串');
+  return deleteImageFileOnly(path);
+}
+
+/** 按柏宝绘的口径解析 tag 原文；`text` 就是图库/灯箱该显示的纯文本。 */
+export function parsePrompt(raw: string): PublicParsedPrompt {
+  const content = parseImageTagContent(String(raw ?? ''));
+  return {
+    tag: content.tag,
+    nl: content.nl,
+    negative: content.negative,
+    size: content.size,
+    text: formatPromptText(content),
+  };
 }

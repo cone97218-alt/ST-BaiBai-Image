@@ -6,10 +6,14 @@ import { PLUGIN_VERSION } from '@/version';
 import {
   bumpPublicRevision,
   clonePublic,
+  deleteImage,
   generate,
   getBackendStatus,
   getCharacters,
+  getImageMeta,
   getPublicRevision,
+  listGallery,
+  parsePrompt,
 } from './api';
 import {
   PUBLIC_API_VERSION,
@@ -40,6 +44,10 @@ const capabilities: PublicCapabilities = {
   generate: true,
   saveToGallery: true,
   events: true,
+  gallery: true,
+  imageMeta: true,
+  deleteImage: true,
+  parsePrompt: true,
 };
 
 const listeners = new Set<PublicChangeListener>();
@@ -107,6 +115,10 @@ function createApi(): STBaiBaiImageApi {
     getCharacters: (options?: GetCharactersOptions) => getCharacters(options),
     getBackendStatus: () => getBackendStatus(),
     generate: (request: GenerateRequest, options?: GenerateOptions) => generate(request, options),
+    listGallery: () => listGallery(),
+    getImageMeta: (path: string) => getImageMeta(path),
+    deleteImage: (path: string) => deleteImage(path),
+    parsePrompt: (raw: string) => parsePrompt(raw),
     subscribe(listener: PublicChangeListener) {
       if (typeof listener !== 'function') throw new TypeError('subscribe listener 必须是函数');
       listeners.add(listener);

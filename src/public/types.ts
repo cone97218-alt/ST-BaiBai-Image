@@ -1,4 +1,5 @@
 import type { Orientation } from '@/backends/size';
+import type { GenerationMeta } from '@/generationMeta';
 import type { BackendId } from '@/state/settings';
 import type { CharTagField } from '@/state/charTags';
 
@@ -28,6 +29,14 @@ export interface PublicCapabilities {
   saveToGallery: true;
   /** ready/changed 事件可用。 */
   events: true;
+  /** 能列图库目录与文件(listGallery)。 */
+  gallery: true;
+  /** 能读某张图的侧写时间/提示词(getImageMeta)。 */
+  imageMeta: true;
+  /** 能删除 user/images 下的图(连同侧写)。 */
+  deleteImage: true;
+  /** 能按柏宝绘的口径解析 tag 原文(parsePrompt)。 */
+  parsePrompt: true;
 }
 
 /** 一个角色的外貌字段。键与柏宝绘设置页的「角色库」逐项对应。 */
@@ -236,6 +245,41 @@ export interface PublicChangeNotice {
 
 export type PublicChangeListener = (notice: PublicChangeNotice) => void;
 
+/** 图库里的一个文件。path 用于读侧写/删除；src 可直接给 <img>。 */
+export interface PublicGalleryImage {
+  /** 文件名，不含路径。 */
+  file: string;
+  /** `/user/images/<目录>/<文件>`（未编码，和 extra 里的指针一致）。 */
+  path: string;
+  /** 可直接放进 <img src> 的静态地址（目录/文件名逐段编码）。 */
+  src: string;
+}
+
+/** 图库里的一个角色目录。 */
+export interface PublicGalleryFolder {
+  /** 目录名，如 `柏宝绘_小雪`。 */
+  name: string;
+  images: PublicGalleryImage[];
+}
+
+/** 某张图的侧写(sidecar)。老图可能没有侧写 → null。 */
+export interface PublicImageMeta {
+  /** tag 原文(含 `<bbi_image>` 壳);与楼层卡片同一份,不要自己拼展示文本。 */
+  prompt: string | null;
+  seed: number | null;
+  createdAt: number | null;
+  meta: GenerationMeta | null;
+}
+
+/** 按柏宝绘口径解析后的提示词。`text` 就是灯箱/图库应显示的纯文本。 */
+export interface PublicParsedPrompt {
+  tag: string;
+  nl: string;
+  negative: string;
+  size: Orientation;
+  text: string;
+}
+
 export interface STBaiBaiImageApi {
   /** 本接口数据结构的版本。第三方按它判兼容(当前恒为 1)。 */
   readonly apiVersion: typeof PUBLIC_API_VERSION;
@@ -250,4 +294,12 @@ export interface STBaiBaiImageApi {
   generate(request: GenerateRequest, options?: GenerateOptions): Promise<GenerateResult>;
   /** 订阅角色库变更;返回取消订阅的函数。 */
   subscribe(listener: PublicChangeListener): () => void;
+  /** 列图库:目录 + 每个目录里的文件名。 */
+  listGallery(): Promise<PublicGalleryFolder[]>;
+  /** 读某张图的侧写;没有侧写/读失败返回 null(不抛)。 */
+  getImageMeta(path: string): Promise<PublicImageMeta | null>;
+  /** 删除 user/images 下的图,连同它的侧写 json。返回 false = 文件本就不存在。 */
+  deleteImage(path: string): Promise<boolean>;
+  /** 按柏宝绘的口径解析 tag 原文(含 `<bbi_image>` 壳)。 */
+  parsePrompt(raw: string): PublicParsedPrompt;
 }

@@ -5,7 +5,7 @@ import { confirmDialog } from '@/components/confirm';
 import { imageDownloadFileName } from '@/floor/download';
 import { openLightbox } from '@/floor/lightbox';
 import { markImagesMissing, normalizeImagePath } from '@/floor/missingImages';
-import { deleteImageFileOnly, readStore, sidecarPathFor, type BbiImageSidecar } from '@/floor/storage';
+import { deleteImageFileOnly, readImageSidecar, readStore } from '@/floor/storage';
 import { formatGenerationMeta, type GenerationMeta } from '@/generationMeta';
 import { mapLimit } from '@/pool';
 import { getContext } from '@/st/context';
@@ -33,8 +33,6 @@ import { computed, onMounted, ref } from 'vue';
 const FOLDER_PREFIX = '柏宝绘_';
 /** 展开后先渲染一批,每次再追加一批,不一次铺开整个目录。 */
 const PREVIEW_COUNT = 24;
-/** 侧写请求超时:点图后要等它才开灯箱,不能让服务端卡住把点击拖成「点了没反应」。 */
-const SIDECAR_TIMEOUT_MS = 4000;
 /**
  * 批量请求(探体积、删图)的并发上限。
  * 不开大:ST 是单进程,几十个请求一起压过去会把用户自己的聊天卡住;
@@ -137,21 +135,9 @@ function seedPromptsFromChat(): void {
  * 那是预期内的常态,不该报错也不该拦住灯箱。
  */
 async function fetchSidecarPrompt(imagePath: string): Promise<string | null> {
-  const sidecar = sidecarPathFor(imagePath);
-  if (!sidecar) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIDECAR_TIMEOUT_MS);
-  try {
-    const response = await fetch(sidecar, { signal: controller.signal });
-    if (!response.ok) return null;
-    const data = (await response.json()) as Partial<BbiImageSidecar>;
-    if (!data || typeof data.prompt !== 'string' || !data.prompt) return null;
-    return renderPrompt(data.prompt, typeof data.seed === 'number' ? data.seed : null, data.meta);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const data = await readImageSidecar(imagePath);
+  if (!data) return null;
+  return renderPrompt(data.prompt, typeof data.seed === 'number' ? data.seed : null, data.meta);
 }
 
 async function load(): Promise<void> {
