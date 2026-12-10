@@ -41,6 +41,8 @@ export interface PublicCapabilities {
   recipe: true;
   /** 能按图片侧写里的原提示词重画（只换画师串/种子，不重跑 tag）。 */
   regenerate: true;
+  /** 能读「这一楼画过哪些漫画页」（listComicFloors / getComicFloor）。 */
+  comicFloors: true;
 }
 
 /** 一个角色的外貌字段。键与柏宝绘设置页的「角色库」逐项对应。 */
@@ -420,8 +422,78 @@ export interface PublicRegenerateRequest {
   height?: number;
 }
 
-export interface STBaiBaiImageApi {
-  /** 本接口数据结构的版本。第三方按它判兼容(当前恒为 1)。 */
+/* —— 漫画楼层：把「这一楼画过哪些漫画页」以只读结构交给第三方 —— */
+
+/** 一格里的一个人（对应协议里的 `characters[]`）。 */
+export interface PublicComicPanelCharacter {
+  /** 协议里的 character_id（多为角色名）。 */
+  id: string;
+  /** 角色提示原文（已剔除末尾的 Text: 台词）。 */
+  positive: string;
+  /** 本格负面。 */
+  negative: string;
+}
+
+export interface PublicComicPanel {
+  /** P1 / P2…（读序编号，不是页面坐标）。 */
+  id: string;
+  /** 这一格的画面描述（镜头、位置、动作）。 */
+  description: string;
+  /** 这一格的非人物说明（拟音、说明框等）。 */
+  nonCharacter: string;
+  /** 这一格看得见的人。 */
+  characters: PublicComicPanelCharacter[];
+  /** 这一格的台词原文（从 page/panels 的 Text: 里切出来的，按出现顺序）。 */
+  texts: string[];
+}
+
+export interface PublicComicPage {
+  /** 整页 tag：分级、人数词、页面形态、格数、布局、留白、光影。 */
+  base: string;
+  /** 整页非人物说明。 */
+  nonCharacter: string;
+  /** 协议里的 position（对应正文段落 P 编号），没有则空串。 */
+  position: string;
+  /** 这一页的格。 */
+  panels: PublicComicPanel[];
+  /** 整页级台词/旁白（`page.base` 与 `page.non_character` 里 Text: 之后的内容）。 */
+  pageTexts: string[];
+  /** 原始分镜对象（深拷贝，字段随协议演进；结构见 PUBLIC_API.md）。 */
+  raw: unknown;
+  /** 画幅方向。 */
+  size: Orientation;
+  /** 落盘图片路径；这一页还没出图 / 找不到对应槽位时为 null。 */
+  imagePath: string | null;
+  /** 出图种子；未知为 null。 */
+  seed: number | null;
+}
+
+/** 一栋楼层上的漫画页（同层多页 = 一个 tag 数组，按正文顺序）。 */
+export interface PublicComicFloor {
+  /** 楼层号（ST 零基 mesid）。 */
+  floor: number;
+  /** 说话人名字（用户楼为 persona 名）。 */
+  name: string;
+  /** 是否用户楼。 */
+  isUser: boolean;
+  /** 当前 swipe（多 swipe 时只读当前这一条）。 */
+  swipeId: number;
+  /** 这一楼的漫画页，按正文出现顺序。 */
+  pages: PublicComicPage[];
+}
+
+export interface PublicComicFloorList {
+  apiVersion: typeof PUBLIC_API_VERSION;
+  pluginVersion: string;
+  /** 当前聊天 id；没有打开的聊天为 null。 */
+  chatId: string | null;
+  /** 本次扫描的楼层总数（含没有漫画的楼）。 */
+  scanned: number;
+  /** 只含有漫画页的楼，按楼层升序。 */
+  floors: PublicComicFloor[];
+}
+
+export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三方按它判兼容(当前恒为 1)。 */
   readonly apiVersion: typeof PUBLIC_API_VERSION;
   /** 柏宝绘插件版本(仅供展示/排查,别解析它做兼容判断)。 */
   readonly pluginVersion: string;
@@ -463,4 +535,11 @@ export interface STBaiBaiImageApi {
     request: PublicRegenerateRequest,
     options?: GenerateOptions,
   ): Promise<PublicRecipePage>;
+  /**
+   * 读当前聊天里所有画过漫画的楼层（只读、零请求）。
+   * 每页带上整页 tag、每格描述、每格台词、以及落盘图片路径，第三方不需要自己解析 `<bbi_image>`。
+   */
+  listComicFloors(): PublicComicFloorList;
+  /** 读单楼的漫画页；该楼没有漫画返回 null。 */
+  getComicFloor(floor: number): PublicComicFloor | null;
 }

@@ -399,6 +399,74 @@ const page = await api.regeneratePage({
 **不会重跑 AI 写 tag**，所以“同一套提示词换画风”不会把提示词改掉。
 `width` / `height` 同样可覆盖尺寸（画卷重画时传同一组固定尺寸）。
 
+## 读漫画楼层（0.5.9）
+
+漫画页的分镜存在楼层正文的 `<bbi_image>…<comic>{…}</comic>…</bbi_image>` 里。这两个方法把它**只读**地
+交给第三方，省得你自己解析 tag 壳、处理多 swipe、再和 `extra.bbiImage` 的落盘路径对齐。
+
+```js
+// 当前聊天里所有画过漫画的楼（零请求，同步返回）
+const { floors, scanned, chatId } = api.listComicFloors();
+
+for (const floor of floors) {
+  console.log(floor.floor, floor.name, `${floor.pages.length} 页`);
+  for (const page of floor.pages) {
+    page.base;         // 整页 tag：分级、人数、页面形态、格数、布局、留白、光影
+    page.pageTexts;    // 整页旁白/说明框的台词
+    page.position;     // 对应正文 P 编号
+    page.size;         // 'portrait' | 'landscape'
+    page.imagePath;    // 落盘路径，没出图时是 null
+    page.seed;
+    page.panels;       // 每格：id / description / nonCharacter / characters[] / texts[]
+    page.raw;          // 原始分镜对象（深拷贝，字段随协议演进）
+  }
+}
+
+// 只读一楼
+const one = api.getComicFloor(12); // 没有漫画返回 null
+```
+
+返回值是**深拷贝**：改它不会影响聊天里的原文，也不会写回任何东西。
+
+### 结构
+
+```ts
+interface PublicComicFloor {
+  floor: number;          // ST 零基 mesid
+  name: string;
+  isUser: boolean;
+  swipeId: number;        // 只读当前 swipe
+  pages: PublicComicPage[];
+}
+
+interface PublicComicPage {
+  base: string;           // 整页 tag（已剔除 Text: 台词）
+  nonCharacter: string;
+  position: string;       // P 编号，可能为空
+  pageTexts: string[];    // 整页台词
+  panels: PublicComicPanel[];
+  raw: unknown;           // 原始 nai5-comic 对象
+  size: 'portrait' | 'landscape';
+  imagePath: string | null;
+  seed: number | null;
+}
+
+interface PublicComicPanel {
+  id: string;             // P1 / P2…（读序编号，不是页面坐标）
+  description: string;    // 这一格的镜头/位置/动作（已剔除台词）
+  nonCharacter: string;
+  characters: Array<{ id: string; positive: string; negative: string }>;
+  texts: string[];        // 这一格的台词，从 Text: 里切出来的
+}
+```
+
+### 注意
+
+- **只读**：不改消息、不触发请求、不落库。
+- **台词已经从提示词里切出来**：`characters[].positive` 不含 `Text:`，想叠字直接用 `texts`。
+- **没有格位坐标**：`panels[].id` 是读序编号；要用格位得看 `description` 开头的英文位置词（`top left`、`bottom half`…）。
+- `imagePath` 取的是 `extra.bbiImage` 里已有的落盘记录，**不会去扫磁盘**；这一页还没出图就是 `null`。
+
 ## 接口一览
 
 ```ts
@@ -413,6 +481,8 @@ interface STBaiBaiImageApi {
   listArtists(): PublicArtistPreset[];
   generateFromRecipe(request: PublicRecipeRequest, options?: GenerateOptions): Promise<PublicRecipeResult>;
   regeneratePage(request: PublicRegenerateRequest, options?: GenerateOptions): Promise<PublicRecipePage>;
+  listComicFloors(): PublicComicFloorList;
+  getComicFloor(floor: number): PublicComicFloor | null;
   subscribe(listener: (notice: PublicChangeNotice) => void): () => void;
 }
 ```

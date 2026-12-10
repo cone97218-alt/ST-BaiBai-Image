@@ -17,6 +17,7 @@ import {
 } from './api';
 import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
 import { regeneratePage } from './regenerate';
+import { getComicFloor, listComicFloors } from './comic';
 import {
   PUBLIC_API_VERSION,
   type GenerateOptions,
@@ -54,6 +55,7 @@ const capabilities: PublicCapabilities = {
   parsePrompt: true,
   recipe: true,
   regenerate: true,
+  comicFloors: true,
 };
 
 const listeners = new Set<PublicChangeListener>();
@@ -131,6 +133,8 @@ function createApi(): STBaiBaiImageApi {
       generateFromRecipe(request, options),
     regeneratePage: (request: PublicRegenerateRequest, options?: GenerateOptions) =>
       regeneratePage(request, options),
+    listComicFloors: () => listComicFloors(),
+    getComicFloor: (floor: number) => getComicFloor(floor),
     subscribe(listener: PublicChangeListener) {
       if (typeof listener !== 'function') throw new TypeError('subscribe listener 必须是函数');
       listeners.add(listener);
