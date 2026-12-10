@@ -34,6 +34,7 @@ import {
   vibeMetaFromData,
 } from '@/backends/vibeStore';
 import NaiArtistManager from '@/pages/backend/panels/NaiArtistManager.vue';
+import { naiKeyPoolSize } from '@/backends/naiKeyPool';
 import { acquireNaiSlot } from '@/floor/genQueue';
 import { makeJpegThumbnail } from '@/st/imageFile';
 import { deleteUserImage } from '@/st/images';
@@ -107,6 +108,9 @@ const endpoint = computed<NaiEndpoint>(() => activeNaiEndpoint());
 /** 官方那条只读:名字/地址不给改、不给删,复制出来的副本才随便改。 */
 const isOfficialEndpoint = computed(() => isOfficialNaiEndpoint(endpoint.value.id));
 
+/** 「多接入点并发」能用到几条 Key：给开关旁边那行说明用，空 key / 空地址不计。 */
+const usableKeyCount = computed(() => naiKeyPoolSize(settings.nai));
+
 const endpointOptions = computed(() =>
   settings.nai.endpoints.map(e => ({ value: e.id, label: e.name || '未命名接入点' })),
 );
@@ -152,6 +156,32 @@ function duplicateEndpoint() {
   const preset: NaiEndpoint = { ...newNaiEndpoint(), name: `${src.name} 副本`, url: src.url, key: src.key };
   settings.nai.endpoints.push(preset);
   settings.nai.activeEndpointId = preset.id;
+}
+
+/**
+ * 「多 Key 并发」那一栏的「再加一条 Key」：地址沿用当前接入点、Key 留空等填。
+ * 与上面的「新建接入点」不同——那个是换站用的空条目（地址也要重填），
+ * 这个只解决「同站再来一把钥匙」，所以不该逼用户再想一遍地址。
+ */
+function addKeyRow() {
+  const preset: NaiEndpoint = {
+    ...newNaiEndpoint(`Key ${settings.nai.endpoints.filter(e => e.key.trim()).length + 1}`),
+    url: endpoint.value.url,
+    key: '',
+  };
+  settings.nai.endpoints.push(preset);
+}
+
+/** 从 Key 列表里删掉一条；官方那条保底不可删（与接入点库同一口径）。 */
+function removeKeyRow(id: string) {
+  if (isOfficialNaiEndpoint(id)) return;
+  const list = settings.nai.endpoints;
+  const index = list.findIndex(e => e.id === id);
+  if (index < 0 || list.length <= 1) return;
+  list.splice(index, 1);
+  if (settings.nai.activeEndpointId === id) {
+    settings.nai.activeEndpointId = list[Math.min(index, list.length - 1)].id;
+  }
 }
 
 function confirmRemoveEndpoint() {
@@ -923,6 +953,53 @@ async function removeVibe(vibe: NaiVibe) {
           </p>
         </div>
 
+        <label class="bbi-switch-row">
+          <span class="bbi-field-label">多接入点并发（多 Key 同时出图）</span>
+          <input v-model="settings.nai.multiKey" type="checkbox" class="bbi-checkbox" />
+        </label>
+
+        <!-- 直接给你一个填 Key 的地方：不用先去理解「接入点」是什么 -->
+        <div class="bbi-field">
+          <div class="bbi-field-head">
+            <span class="bbi-field-label">Key 列表（{{ usableKeyCount }} 条可用）</span>
+            <button class="bbi-btn bbi-btn-sm" type="button" @click="addKeyRow">
+              <Icon name="plus" :size="13" /> 再加一条 Key
+            </button>
+          </div>
+          <div class="key-list">
+            <div
+              v-for="item in settings.nai.endpoints"
+              :key="item.id"
+              class="key-list-row"
+            >
+              <input class="bbi-input key-list-name" :value="item.name" readonly tabindex="-1" />
+              <input
+                class="bbi-input"
+                :type="showKey ? 'text' : 'password'"
+                v-model="item.key"
+                placeholder="nai-..."
+                spellcheck="false"
+              />
+              <button
+                class="bbi-icon-btn art-op art-remove"
+                type="button"
+                :disabled="isOfficialNaiEndpoint(item.id)"
+                :title="isOfficialNaiEndpoint(item.id) ? '官方那条保底，不可删' : '删掉这条 Key'"
+                aria-label="删掉这条 Key"
+                @click="removeKeyRow(item.id)"
+              >
+                <Icon name="trash" :size="14" />
+              </button>
+            </div>
+          </div>
+          <p class="bbi-field-hint">
+            每条一行、各填各的 Key；地址默认沿用当前接入点（公益站请到上方「接入点」里单独改地址）。
+            打开上面的开关后，出图会在这些 Key 之间挑最闲的发，并发上限自动抬到可用 Key 数——
+            画卷一次画多页时速度按 Key 数翻倍。某条被限流或失效只会冷却它自己 45 秒（对方给了 Retry-After 就按它的）。
+            单 Key 用户开了没有变化；多条 Key 各自消耗各自账号的 Anlas。
+          </p>
+        </div>
+
         <div class="conn-actions">
           <span v-if="inUse" class="conn-inuse"><Icon name="check" :size="13" /> 当前出图渠道</span>
           <button
@@ -1273,17 +1350,7 @@ async function removeVibe(vibe: NaiVibe) {
         <p class="bbi-field-hint">
           NAI 服务端不排队,并发高容易被限流(429),建议保持 1;超出的请求自动排队等待。
           被限流时会自动退避重试(最多 3 次),并让所有排队任务一起冷却,不会连着撞上去。
-        </p>
-
-        <label class="bbi-switch-row">
-          <span class="bbi-field-label">多接入点并发（多 Key 同时出图）</span>
-          <input v-model="settings.nai.multiKey" type="checkbox" class="bbi-checkbox" />
-        </label>
-        <p class="bbi-field-hint">
-          打开后，本次出图会在**所有填了 Key 的接入点**之间挑最闲的那条发，并发上限自动抬到可用 Key 数——
-          画卷一次画多页时会真正并行，速度按 Key 数翻倍。单 Key 用户开了也不会有变化。
-          某条 Key 吃到 429 / 401 会单独冷却 45 秒（对方给了 Retry-After 就按它的），不会拖累其它 Key。
-          注意：多条 Key 意味着多份 Anlas 消耗，请确认每条都是你自己的账号。
+          想让多页真正并行，请到上方「配置」里打开「多接入点并发」。
         </p>
       </Collapsible>
 
@@ -1745,6 +1812,27 @@ async function removeVibe(vibe: NaiVibe) {
 .key-row .bbi-input {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* 多 Key 列表：一行一条，名字只读、Key 可编辑、右侧删 */
+.key-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.key-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key-list-row .bbi-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.key-list-name {
+  flex: 0 0 34%;
+  max-width: 34%;
+  opacity: 0.75;
 }
 .conn-actions {
   display: flex;
