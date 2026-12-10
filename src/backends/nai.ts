@@ -1,9 +1,7 @@
 import { unzipSync } from 'fflate';
 import { randomUuid } from '@/randomUuid';
 
-import type { ComicPage } from '@/autoTag/comicProtocol';
-import { isComicPageV1 } from '@/autoTag/comicProtocol';
-import { compileComicV1, type ComicTextMode } from '@/autoTag/comicCompile';
+import type { ComicPageData } from '@/autoTag/comicProtocol';
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import type { ComfyImageResult } from '@/backends/comfyui';
 import {
@@ -241,9 +239,7 @@ export interface NaiGenerateValues {
   prompt: string;
   nl?: string;
   characters?: ImageCharacterPrompt[];
-  comic?: ComicPage;
-  /** 漫画文字模式：draw = NAI 画进图；overlay/none = 不发给 NAI。缺省 draw。 */
-  comicTextMode?: ComicTextMode;
+  comic?: ComicPageData;
   /** 种子;缺省随机。 */
   seed?: number;
   /** 画幅方向;缺省竖屏(与改动前的固定默认一致)。 */
@@ -380,16 +376,6 @@ export function fullNegativePrompt(nai: NaiSettings): string {
   return naiUndesiredContent(nai);
 }
 
-/** v1 编译结果；v0 返回 null，继续走旧的 prompt / panels 路径。 */
-function resolveComic(values: NaiGenerateValues) {
-  const comicV1 =
-    values.comic && isComicPageV1(values.comic)
-      ? compileComicV1(values.comic, { textMode: values.comicTextMode })
-      : null;
-  const legacyComic = values.comic && !isComicPageV1(values.comic) ? values.comic : null;
-  return { comicV1, legacyComic, base: comicV1?.base || values.prompt };
-}
-
 /**
  * 构造 parameters。v4 系模型带 v4_prompt/v4_negative_prompt 结构;NAI3 不带。
  * vibe 不在此叠加(见 applyVibes),保持「一次生成 = build + applyVibes」两步。
@@ -402,9 +388,7 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
   const { width, height } = explicit ?? parseResolution(pickSize(nai, orientation) || '832×1216');
   // 显式传入 > 面板固定种子 > 随机
   const seed = values.seed ?? (nai.seed > 0 ? nai.seed : naiRandomSeed());
-  // v1：逐格描述进 base、角色一人一条；v0 仍走原来的 prompt/characters。
-  const { comicV1, legacyComic, base: promptBase } = resolveComic(values);
-  const prompt = fullPositivePrompt(nai, promptBase, values.nl);
+  const prompt = fullPositivePrompt(nai, values.prompt, values.nl);
   const negative = fullNegativePrompt(nai);
   const skipCfg = skipCfgAboveSigma(width, height, nai.model, nai.varietyBoost);
   const sampler = isNai5(nai.model) && !NAI_V5_SAMPLERS.has(nai.sampler) ? 'k_euler_ancestral' : nai.sampler;
@@ -450,19 +434,8 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
     let negCharCaptions: Array<{ char_caption: string; centers: Array<{ x: number; y: number }> }> = [];
 
     if (naiSupportsCharacterPrompts(nai.model)) {
-      if (comicV1) {
-        for (const character of comicV1.characters) {
-          charCaptions.push({
-            char_caption: character.positive,
-            centers: [character.center],
-          });
-          negCharCaptions.push({
-            char_caption: character.negative,
-            centers: [character.center],
-          });
-        }
-      } else if (legacyComic && legacyComic.panels.length > 0) {
-        for (const panel of legacyComic.panels) {
+      if (values.comic?.panels && values.comic.panels.length > 0) {
+        for (const panel of values.comic.panels) {
           if (!Array.isArray(panel.characters)) continue;
           for (const c of panel.characters) {
             const pos = (c.positive || '').trim();
@@ -697,8 +670,7 @@ export async function generateNaiImage(
   } = {},
 ): Promise<NaiImageOutput> {
   if (!nai.key.trim()) throw new NaiError('请先填写 NAI API Key');
-  const { base: promptBase } = resolveComic(values);
-  if (!promptBase.trim()) throw new NaiError('正向提示词不能为空');
+  if (!values.prompt.trim()) throw new NaiError('正向提示词不能为空');
 
   // 画师串在发请求时解析一次，快照下来随图落盘：事后配方被删/改名也不丢。
   const artist = naiArtistUsage(nai);
@@ -730,7 +702,7 @@ export async function generateNaiImage(
   }
 
   const body = {
-    input: fullPositivePrompt(nai, promptBase, values.nl),
+    input: fullPositivePrompt(nai, values.prompt, values.nl),
     model: nai.model,
     action: 'generate',
     parameters: params,
@@ -794,7 +766,7 @@ export async function generateNaiImage(
     result,
     usage: {
       // positive 即顶层 input / v4_prompt 里那份全文（含画师串与质量词）
-      positive: fullPositivePrompt(nai, promptBase, values.nl),
+      positive: fullPositivePrompt(nai, values.prompt, values.nl),
       negative: fullNegativePrompt(nai),
       width: params.width as number,
       height: params.height as number,

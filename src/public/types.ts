@@ -377,11 +377,6 @@ export interface PublicRecipeRequest {
   plan?: PublicRecipePlan;
   /** 配合 plan：从第几页开始画（零基）；缺省 0。 */
   startIndex?: number;
-  /**
-   * 漫画文字模式：draw = 把 texts 交给 NAI 画进图；overlay = 不发给 NAI，
-   * 由调用方自己叠字；none = 不要对白。缺省 draw。
-   */
-  comicTextMode?: 'draw' | 'overlay' | 'none';
   /** 本次覆盖预设的最少/最多页数；缺省用柏宝绘当前自动 tag 设置。 */
   minPages?: number;
   maxPages?: number;

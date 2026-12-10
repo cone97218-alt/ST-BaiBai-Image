@@ -1,4 +1,4 @@
-import type { ComicPage } from '@/autoTag/comicProtocol';
+import type { ComicPageData } from '@/autoTag/comicProtocol';
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { normalizeOrientation, type Orientation } from '@/backends/size';
 import { getContext } from '@/st/context';
@@ -188,7 +188,7 @@ export interface ImageTagContent {
   negative: string;
   characters: ImageCharacterPrompt[];
   /** 漫画分镜结构数据(仅 NAI 漫画模式产生) */
-  comic?: ComicPage;
+  comic?: ComicPageData;
   /** 画幅方向：<size> 子标签内容，无/不可识别则竖屏（存量 tag 即走这条，行为与改动前一致）。 */
   size: Orientation;
 }
@@ -229,12 +229,12 @@ export function parseImageTagContent(raw: string): ImageTagContent {
     }
   }
   const comicMatch = inner.match(/<comic>([\s\S]*?)<\/comic>/i);
-  let comic: ComicPage | undefined = undefined;
+  let comic: ComicPageData | undefined = undefined;
   if (comicMatch) {
     try {
       const parsed = JSON.parse(comicMatch[1]) as unknown;
       if (parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).format === 'nai5-comic') {
-        comic = parsed as ComicPage;
+        comic = parsed as ComicPageData;
       }
     } catch {
       // Invalid comic JSON
