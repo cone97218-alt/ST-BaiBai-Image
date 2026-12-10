@@ -51,7 +51,11 @@ const scope = ref<PresetScope>(props.initialScope ?? 'image');
 watch(
   () => props.open,
   open => {
-    if (open) scope.value = props.initialScope ?? 'image';
+    if (!open) return;
+    scope.value = props.initialScope ?? 'image';
+    // 只在打开时把内置预设克隆进设置；不要放在 computed 里，
+    // 否则每次渲染都写一次 settings，整个设置页会闪一下。
+    ensurePresetInSettings(activePromptPreset());
   },
 );
 
@@ -61,6 +65,13 @@ function close() {
 
 // 展开/收起的条目 ID 集合
 const expandedEntries = ref<Set<string>>(new Set());
+const listEl = ref<HTMLElement>();
+const dragId = ref('');
+const dragIndex = ref(-1);
+const dragOver = ref(-1);
+const dragOffset = ref(0);
+const dragHeight = ref(0);
+let dragStartY = 0;
 
 function toggleExpand(id: string) {
   const next = new Set(expandedEntries.value);
@@ -131,16 +142,17 @@ function ensurePresetInSettings(preset: EditorPreset): EditorPreset {
   return preset;
 }
 
-// 当前正在编辑与查看的预设
+// 当前正在编辑与查看的预设。只读解析，写入统一放在打开/切换时做。
 const currentPreset = computed<EditorPreset>(() => {
   if (scope.value === 'text') {
     const active = resolveActiveTextPreset(
       settings.textGen?.presets ?? [],
       settings.textGen?.activePresetId,
     );
-    return ensurePresetInSettings(active);
+    return settings.textGen?.presets.find(item => item.id === active.id) ?? active;
   }
-  return ensurePresetInSettings(activePromptPreset());
+  const active = activePromptPreset();
+  return settings.autoTag.presets?.find(item => item.id === active.id) ?? active;
 });
 
 const isBuiltin = computed(() =>
@@ -153,11 +165,15 @@ const isBuiltin = computed(() =>
 function selectPreset(id: string) {
   if (scope.value === 'text') {
     settings.textGen.activePresetId = id;
+    const found = availablePresets.value.find(item => item.id === id);
+    if (found) ensurePresetInSettings(found);
     return;
   }
   settings.autoTag.activePresetId = id;
   if (!settings.autoTag.activePresetMap) settings.autoTag.activePresetMap = {};
   settings.autoTag.activePresetMap[`${currentBackend.value}:${targetMode.value}`] = id;
+  const found = availablePresets.value.find(item => item.id === id);
+  if (found) ensurePresetInSettings(found);
 }
 
 // 新建预设
@@ -347,12 +363,77 @@ function onFileSelected(e: Event) {
 }
 
 // 条目移动（上移 / 下移）
-function moveEntry(index: number, direction: 'up' | 'down') {
+function entryElement(id: string): HTMLElement | null {
+  return listEl.value?.querySelector<HTMLElement>(`[data-entry-id="${id}"]`) ?? null;
+}
+
+function startDrag(entry: PromptEntry, index: number, event: PointerEvent): void {
+  dragId.value = entry.id;
+  dragIndex.value = index;
+  dragOver.value = index;
+  dragStartY = event.clientY;
+  dragOffset.value = 0;
+  dragHeight.value = entryElement(entry.id)?.getBoundingClientRect().height ?? 0;
+  listEl.value?.classList.add('is-dragging');
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', endDrag, { once: true });
+  window.addEventListener('pointercancel', endDrag, { once: true });
+}
+
+function onDragMove(event: PointerEvent): void {
+  if (!dragId.value) return;
+  event.preventDefault();
+  dragOffset.value = event.clientY - dragStartY;
+  const list = listEl.value;
+  const scrollEl = list?.parentElement;
+  if (list && scrollEl) {
+    const rect = scrollEl.getBoundingClientRect();
+    const edge = 48;
+    if (event.clientY < rect.top + edge) scrollEl.scrollTop -= 10;
+    else if (event.clientY > rect.bottom - edge) scrollEl.scrollTop += 10;
+  }
+  const hit = document
+    .elementFromPoint(event.clientX, event.clientY)
+    ?.closest<HTMLElement>('[data-entry-id]');
+  const id = hit?.dataset.entryId;
+  if (!id) return;
+  const index = currentPreset.value.entries.findIndex(entry => entry.id === id);
+  if (index >= 0) dragOver.value = index;
+}
+
+function endDrag(): void {
+  window.removeEventListener('pointermove', onDragMove);
+  listEl.value?.classList.remove('is-dragging');
   const entries = currentPreset.value.entries;
-  const target = direction === 'up' ? index - 1 : index + 1;
-  if (target < 0 || target >= entries.length) return;
-  const [removed] = entries.splice(index, 1);
-  entries.splice(target, 0, removed);
+  if (dragIndex.value >= 0 && dragOver.value >= 0 && dragIndex.value !== dragOver.value) {
+    const [moved] = entries.splice(dragIndex.value, 1);
+    entries.splice(dragOver.value, 0, moved);
+  }
+  dragId.value = '';
+  dragIndex.value = -1;
+  dragOver.value = -1;
+  dragOffset.value = 0;
+  dragHeight.value = 0;
+}
+
+function entryStyle(entry: PromptEntry, index: number): Record<string, string> | undefined {
+  if (entry.id === dragId.value) {
+    return {
+      transform: `translateY(${dragOffset.value}px)`,
+      zIndex: '6',
+      opacity: '0.98',
+      transition: 'none',
+    };
+  }
+  if (dragIndex.value < 0) return undefined;
+  const step = dragHeight.value + 8;
+  if (dragIndex.value < dragOver.value && index > dragIndex.value && index <= dragOver.value) {
+    return { transform: `translateY(-${step}px)` };
+  }
+  if (dragIndex.value > dragOver.value && index >= dragOver.value && index < dragIndex.value) {
+    return { transform: `translateY(${step}px)` };
+  }
+  return undefined;
 }
 
 // 添加自定义条目
@@ -696,16 +777,27 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
           <span class="bbi-field-value">{{ currentPreset.entries.filter(e => e.enabled).length }} / {{ currentPreset.entries.length }} 启用</span>
         </div>
 
-        <ul class="bbi-pm-entry-list">
+        <ul ref="listEl" class="bbi-pm-entry-list">
           <li
             v-for="(entry, idx) in currentPreset.entries"
             :key="entry.id"
             :data-entry-id="entry.id"
             class="bbi-pm-entry-card"
-            :class="{ 'is-disabled': !entry.enabled, 'is-expanded': expandedEntries.has(entry.id) }"
+            :class="{ 'is-disabled': !entry.enabled, 'is-expanded': expandedEntries.has(entry.id), 'is-dragging': dragId === entry.id }"
+            :style="entryStyle(entry, idx)"
           >
             <!-- 条目概览栏 -->
             <div class="bbi-pm-entry-header" @click="toggleExpand(entry.id)">
+              <button
+                class="bbi-pm-drag"
+                type="button"
+                title="按住拖动排序"
+                aria-label="拖动排序"
+                @pointerdown.stop.prevent="startDrag(entry, idx, $event)"
+                @click.stop
+              >
+                <Icon name="drag" />
+              </button>
               <!-- 开关 -->
               <input
                 v-model="entry.enabled"
@@ -761,26 +853,6 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
 
               <!-- 右侧操作 -->
               <div class="bbi-pm-entry-right-actions" @click.stop>
-                <!-- 上移 -->
-                <button
-                  class="bbi-pm-btn-icon"
-                  type="button"
-                  :disabled="idx === 0"
-                  title="上移"
-                  @click="moveEntry(idx, 'up')"
-                >
-                  <Icon name="arrowUp" />
-                </button>
-                <!-- 下移 -->
-                <button
-                  class="bbi-pm-btn-icon"
-                  type="button"
-                  :disabled="idx === currentPreset.entries.length - 1"
-                  title="下移"
-                  @click="moveEntry(idx, 'down')"
-                >
-                  <Icon name="arrowDown" />
-                </button>
                 <!-- 删除（仅自定义条目） -->
                 <button
                   v-if="!entry.builtin && !isBuiltin"
@@ -1197,13 +1269,43 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex: none;
 }
 
 .bbi-pm-entry-card {
+  flex: none;
   border: 1px solid var(--bbi-border);
   border-radius: var(--bbi-radius, 6px);
   background: var(--bbi-surface, rgba(255, 255, 255, 0.03));
-  transition: all 0.2s ease;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.bbi-pm-entry-card.is-dragging {
+  border-color: var(--bbi-accent);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.55);
+}
+.bbi-pm-entry-list.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.bbi-pm-drag {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(var(--bbi-text-rgb, 120, 120, 120), 0.4);
+  cursor: grab;
+  touch-action: none;
+}
+.bbi-pm-drag:hover {
+  background: rgba(var(--bbi-text-rgb, 120, 120, 120), 0.08);
+  color: var(--bbi-text);
+}
+.bbi-pm-drag:active {
+  cursor: grabbing;
 }
 
 .bbi-pm-entry-card.is-disabled {

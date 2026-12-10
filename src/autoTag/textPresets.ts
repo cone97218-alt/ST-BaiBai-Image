@@ -69,7 +69,9 @@ const TEXT_CONTRACT = `【输出格式｜必须严格遵守】
 5. pauseAfter 是这句读完后停顿的毫秒数，写 300–1200 的整数。
 6. voiceRole 默认与 name 相同；如果用户要旁白用系统朗读，voiceRole 写「旁白」。
 7. layout 决定背景图里人物站在哪：right-third = 右三分之一，left-third = 左三分之一，center-back = 中央背影，top-down = 俯视桌面。整篇只选一个。
-8. 不要写剧情梗概、人物小传、创作说明；这些不是要读的正文。`;
+8. 不要写剧情梗概、人物小传、创作说明；这些不是要读的正文。
+9. 双语：如果角色用非中文说话，text 写该角色的原文（给 TTS 朗读），translation 写中文对照；旁白用中文，translation 可省略。整篇都是中文时，所有 translation 都可以省略。
+10. translation 只做对照，不参与朗读；不要把两种语言都塞进 text。`;
 
 const SPEAKER_RULE = `【说话人与声音】
 - 旁白只负责环境、动作、心理，不替角色说台词。

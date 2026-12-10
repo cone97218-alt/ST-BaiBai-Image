@@ -100,6 +100,8 @@ const PATHS: Record<string, string> = {
   // 更多操作:竖三点(楼层卡片触屏收纳钮,点开展开竖排菜单)。
   // 组件根是 fill=none 描边风格,圆点太小描边会成空心环,故自身覆盖为实心。
   more: '<circle cx="12" cy="5.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.5" fill="currentColor" stroke="none"/>',
+  // 拖拽排序:六点抓手
+  drag: '<circle cx="9" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.2" fill="currentColor" stroke="none"/>',
   // 前往地点:带长箭杆的向右箭头,区别于折叠用 chevron
   navigate: '<path d="M4 12h15"/><path d="m14 7 5 5-5 5"/>',
   // 搜索:放大镜
