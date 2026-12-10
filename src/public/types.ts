@@ -364,6 +364,8 @@ export interface PublicGenerateTextRequest {
   brief: string;
   /** 随机种子，写进任务块，方便复现。缺省 0。 */
   seed?: number;
+  /** 期望句数；0/缺省 = 不限制。 */
+  lineCount?: number;
   /** 上下文开关；缺省全开。 */
   context?: {
     recentFloors?: number;

@@ -188,6 +188,7 @@ export async function generateText(
     const built = await buildTextMessages(context, preset, {
       brief,
       seed: Number.isFinite(request.seed) ? Number(request.seed) : 0,
+      lineCount: Number.isFinite(request.lineCount) ? Number(request.lineCount) : 0,
       anchorFloor: request.context?.anchorFloor,
       contextMessages: request.context?.recentFloors,
     });

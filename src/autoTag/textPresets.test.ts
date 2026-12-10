@@ -14,7 +14,11 @@ describe('文字预设', () => {
     expect(BUILTIN_TEXT_PRESETS.length).toBeGreaterThanOrEqual(4);
     for (const preset of BUILTIN_TEXT_PRESETS) {
       expect(preset.builtin).toBe(true);
-      expect(preset.entries.some(entry => entry.kind === 'marker' && entry.markerKey === 'target')).toBe(true);
+      expect(
+        preset.entries.some(
+          entry => entry.kind === 'text' && String(entry.content ?? '').includes('{{@target}}'),
+        ),
+      ).toBe(true);
       expect(preset.entries.some(entry => entry.kind === 'text' && entry.id === 'contract')).toBe(true);
     }
   });
