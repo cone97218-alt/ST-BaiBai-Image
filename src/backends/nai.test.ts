@@ -630,8 +630,8 @@ describe('buildNaiParameters', () => {
         char_captions: Array<{ char_caption: string; centers: Array<{ x: number; y: number }> }>;
       };
     };
-    expect(v4Prompt.caption.base_caption).toContain('panel 1: the catboy bowing');
-    expect(v4Prompt.caption.base_caption).toContain('panel 2: the blond noble sitting');
+    expect(v4Prompt.caption.base_caption).toContain('the catboy bowing');
+    expect(v4Prompt.caption.base_caption).toContain('the blond noble sitting');
     expect(v4Prompt.caption.base_caption).not.toContain('晚上好');
     expect(v4Prompt.caption.base_caption).not.toContain('top left');
     expect(v4Prompt.caption.char_captions).toHaveLength(2);

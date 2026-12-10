@@ -35,9 +35,9 @@ describe('compileComicV1', () => {
   it('draw 模式：逐格描述进 base，对白进说话人的角色 caption', () => {
     const out = compileComicV1(page(), { textMode: 'draw' });
     expect(out.base).toContain('comic, 4 panels, full color');
-    expect(out.base).toContain('panel 1: the catboy bowing');
+    expect(out.base).toContain('the catboy bowing');
     expect(out.base).not.toContain('Text (C1)');
-    expect(out.base).toContain('Text: ……推荐信我看过了。');
+    expect(out.base).toContain('……推荐信我看过了。');
     expect(out.base).not.toContain('speech bubble');
     expect(out.base).not.toContain('on the right');
     expect(out.base).not.toContain('top left');
@@ -52,7 +52,7 @@ describe('compileComicV1', () => {
 
   it('overlay 模式：对白不发给 NAI，角色仍是两条', () => {
     const out = compileComicV1(page(), { textMode: 'overlay' });
-    expect(out.base).toContain('panel 1: the catboy bowing');
+    expect(out.base).toContain('the catboy bowing');
     expect(out.base).not.toContain('晚上好');
     expect(out.base).not.toContain('推荐信');
     expect(out.characters).toHaveLength(2);
@@ -71,8 +71,8 @@ describe('compileComicV1', () => {
       { text: '晚上好。', kind: 'speech', side: 'right', layout: 'vertical' },
     ];
     const draw = compileComicV1(p, { textMode: 'draw' });
-    expect(draw.base).toContain('page text: Text: 那天的雨一直没停。');
-    expect(draw.base).toContain('Text: 晚上好。');
+    expect(draw.base).toContain('那天的雨一直没停。');
+    expect(draw.base).toContain('晚上好。');
     expect(draw.base).not.toContain('Narration:');
     expect(draw.base).not.toContain('vertical');
 
@@ -89,7 +89,7 @@ describe('compileComicV1', () => {
     ];
     const out = compileComicV1(p, { textMode: 'draw' });
     expect(out.characters[0].positive).toContain('thought bubble, Text: 他会不会发现？');
-    expect(out.base).toContain('Text: 砰！');
+    expect(out.base).toContain('砰！');
     expect(out.base).not.toContain('thought bubble');
     expect(out.base).not.toContain('sound effect text');
     expect(out.base).not.toContain('Text (C1)');

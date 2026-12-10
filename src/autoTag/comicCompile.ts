@@ -86,12 +86,13 @@ export function compileComicV1(
     const pageTexts = Array.isArray(page.page?.texts) ? page.page.texts : [];
     const pagePlain = pageTexts.map(textOf).filter(Boolean);
     if (pagePlain.length) {
-      lines.push(`page text: ${pagePlain.map(text => `Text: ${text}`).join('; ')}`);
+      // 不写 `page text:` / `Text:` 这种标签：NAI 会把标签本身当字画进图。
+      lines.push(pagePlain.join('\n'));
     }
   }
 
   const panels = Array.isArray(page.panels) ? page.panels : [];
-  panels.forEach((panel, index) => {
+  panels.forEach((panel) => {
     const description = String(panel?.description ?? '').trim();
     const fallback: string[] = [];
 
@@ -104,15 +105,14 @@ export function compileComicV1(
         if (speaker && byId.has(speaker) && (kind === 'speech' || kind === 'thought')) {
           push(kind === 'thought' ? thought : speech, speaker, text);
         } else {
-          fallback.push(`Text: ${text}`);
+          fallback.push(text);
         }
       }
     }
 
     if (!description && !fallback.length) return;
-    let line = description ? `panel ${index + 1}: ${description}` : `panel ${index + 1}:`;
-    if (fallback.length) line += `, ${fallback.join('; ')}`;
-    lines.push(line);
+    // 不写 `panel 1:`：NAI 会把 panel 编号当台词写进画面。
+    lines.push([description, ...fallback].filter(Boolean).join('\n'));
   });
 
   for (const [id, compiled] of byId) {

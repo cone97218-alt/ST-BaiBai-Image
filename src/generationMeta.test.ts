@@ -89,11 +89,11 @@ describe('formatGenerationMeta', () => {
 
   it('shows the compiled v1 base when it contains panel descriptions', () => {
     const text = formatGenerationMeta(
-      meta({ positive: 'comic, 3 panels\npanel 1: a\npanel 2: b\npanel 3: c' }),
+      meta({ positive: 'comic, 3 panels\na\nb\nc' }),
     );
     expect(text).toContain('实际发送的 base:');
-    expect(text).toContain('panel 1: a');
-    expect(text).toContain('panel 3: c');
+    expect(text).toContain('a');
+    expect(text).toContain('c');
   });
 
   it('does not invent lines when there is no extra info', () => {
