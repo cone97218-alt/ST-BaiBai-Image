@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { requestCompletion, requestViaMainApi } from '@/api/client';
+import { parseImagePlan } from '@/autoTag/protocol';
+import { BUILTIN_NAI_SINGLE_PRESET } from '@/autoTag/promptPresets';
+import { saveExternalImage } from '@/floor/storage';
+import { backendStatus, decideSeed, generateImage } from '@/generate';
+import { settings } from '@/state/settings';
+import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
+
+vi.mock('@/api/client', () => ({
+  requestCompletion: vi.fn(),
+  requestViaMainApi: vi.fn(),
+}));
+
+vi.mock('@/autoTag/prompt', () => ({
+  autoTagProfile: () => ({ naiCharPrompts: true, nl: false, lockedSize: null }),
+  buildAutoTagMessages: vi.fn(async () => [{ role: 'user', content: 'x' }]),
+}));
+
+vi.mock('@/autoTag/protocol', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/autoTag/protocol')>()),
+  parseImagePlan: vi.fn(),
+}));
+
+vi.mock('@/autoTag/comicProtocol', () => ({ parseComicPlan: vi.fn() }));
+
+vi.mock('@/autoTag/bookMemory', () => ({ readBookMemory: vi.fn(() => null) }));
+
+vi.mock('@/autoTag/charAnchors', () => ({
+  resolveCharAnchors: vi.fn(() => ({ text: null, entries: [] })),
+}));
+
+vi.mock('@/state/charTags', () => ({
+  charTagsBeforeFloor: vi.fn(() => []),
+  lockedCharTagNames: vi.fn(() => new Set()),
+}));
+
+vi.mock('@/floor/storage', () => ({
+  saveExternalImage: vi.fn(async () => '/user/images/柏宝绘_画卷_test/one.png'),
+  deleteImageFileOnly: vi.fn(async () => true),
+}));
+
+vi.mock('@/generate', () => ({
+  backendStatus: vi.fn(),
+  decideSeed: vi.fn(() => 4242),
+  generateImage: vi.fn(),
+}));
+
+vi.mock('@/backends/nai', () => ({ BUILTIN_NAI_ARTISTS: [] }));
+
+vi.mock('@/st/context', () => ({
+  getContext: () => ({ chat: [{ mes: 'story text', is_user: false }], name1: '用户' }),
+  isAiStoryMessage: (message: any) => Boolean(message?.mes && !message.is_user),
+}));
+
+vi.mock('@/state/settings', () => ({
+  settings: {
+    defaultBackend: 'nai',
+    autoTag: {
+      presets: [],
+      activePresetId: '',
+      minImages: 1,
+      maxImages: 4,
+      contextMessages: 2,
+      retryCount: 0,
+      comicMode: false,
+    },
+    nai: { artistPresets: [] },
+    excludes: { customStripTags: [] },
+  },
+  getTagGenChannel: () => null,
+}));
+
+function fakeResult() {
+  return { url: 'data:image/png;base64,AAAA', filename: 'one.png', format: 'png', revoke: vi.fn() };
+}
+
+function fakeMeta() {
+  return {
+    backend: 'nai' as const,
+    model: 'nai-diffusion-4-5-full',
+    width: 832,
+    height: 1216,
+    positive: '',
+    negative: '',
+    artist: null,
+    vibes: [],
+    params: {},
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(backendStatus).mockReturnValue({
+    backend: 'nai',
+    configured: true,
+    model: 'nai-diffusion-4-5-full',
+    supportsCharacters: true,
+    reason: '',
+  });
+  vi.mocked(generateImage).mockResolvedValue({
+    result: fakeResult(),
+    seed: 4242,
+    size: 'portrait',
+    backend: 'nai',
+    charactersApplied: false,
+    meta: fakeMeta(),
+  });
+  vi.mocked(parseImagePlan).mockReturnValue({
+    images: [
+      {
+        position: 'P1',
+        sourceLine: 0,
+        tag: '1girl, night',
+        nl: 'a girl at night',
+        negative: '',
+        characters: [],
+        size: 'portrait',
+      },
+    ],
+    changes: [],
+  });
+  vi.mocked(requestCompletion).mockImplementation(async (_channel, _messages, opts) => {
+    opts?.validate?.('<image>ok</image>');
+    return 'ok';
+  });
+  vi.mocked(requestViaMainApi).mockImplementation(async (_messages, opts) => {
+    opts?.validate?.('<image>ok</image>');
+    return 'ok';
+  });
+});
+
+describe('画卷公开接口', () => {
+  it('lists built-in presets and never leaks the entries body', () => {
+    const list = listPromptPresets();
+    expect(list.some((preset) => preset.id === BUILTIN_NAI_SINGLE_PRESET.id)).toBe(true);
+    expect(list[0]).not.toHaveProperty('entries');
+  });
+
+  it('returns no artists when the user library is empty and there are no built-ins', () => {
+    expect(listArtists()).toEqual([]);
+  });
+
+  it('runs the preset + artist pipeline, saves to the scroll folder, and leaves settings alone', async () => {
+    (settings.nai as any).activeArtistId = 'art_current';
+
+    const result = await generateFromRecipe({
+      floors: [0],
+      presetId: BUILTIN_NAI_SINGLE_PRESET.id,
+      artistId: 'art_scroll',
+      group: '画卷_测试',
+    });
+
+    expect(result.pages).toHaveLength(1);
+    expect(result.pages[0].path).toBe('/user/images/柏宝绘_画卷_test/one.png');
+    expect(result.pages[0].prompt).toContain('<bbi_image>1girl, night');
+    expect(vi.mocked(generateImage).mock.calls[0][0].artistId).toBe('art_scroll');
+    expect(vi.mocked(saveExternalImage).mock.calls[0][0]).toBe('画卷_测试');
+    expect((settings.nai as any).activeArtistId).toBe('art_current');
+  });
+
+  it('rejects a preset whose backend does not match the current backend', async () => {
+    const comfyPreset = listPromptPresets().find((preset) => preset.backend === 'comfyui');
+    expect(comfyPreset).toBeTruthy();
+    await expect(
+      generateFromRecipe({ floors: [0], presetId: comfyPreset!.id }),
+    ).rejects.toMatchObject({ code: 'invalid_args' });
+  });
+});

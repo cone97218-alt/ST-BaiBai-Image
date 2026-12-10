@@ -37,6 +37,8 @@ export interface PublicCapabilities {
   deleteImage: true;
   /** 能按柏宝绘的口径解析 tag 原文(parsePrompt)。 */
   parsePrompt: true;
+  /** 能列提示词预设与画师串，并按“预设 + 画师串”一次性生成（画卷）。 */
+  recipe: true;
 }
 
 /** 一个角色的外貌字段。键与柏宝绘设置页的「角色库」逐项对应。 */
@@ -142,6 +144,11 @@ export interface GenerateRequest {
   /** 指定种子(正整数)。省略 = 按用户设置决定(NAI 面板固定种子,否则随机)。 */
   seed?: number;
   /**
+   * 本次临时使用的画师串 id（NAI 专用）。省略 = 用用户当前画师串；
+   * 空串 = 明确不用画师串。不会写回用户设置。
+   */
+  artistId?: string;
+  /**
    * 落盘进柏宝绘图库,**默认 true**。
    *
    * true:图存进 user/images/柏宝绘_<character>/ 并写侧写 json,于是
@@ -173,13 +180,18 @@ export interface PublicGenerateProgress {
    * - 'queued-remote' 在 ComfyUI **服务端**队列里(ahead 为前面还有几个)
    * - 'retrying'   被限流了,正在退避重试(attempt/max)
    * - 'saving'     图已拿到,正在落盘
+   * - 'tagging'    画卷：正在用预设让 AI 写 tag / 分镜
    */
-  phase: 'queued' | 'generating' | 'queued-remote' | 'retrying' | 'saving';
+  phase: 'queued' | 'generating' | 'queued-remote' | 'retrying' | 'saving' | 'tagging';
   /** phase='queued-remote' 时前面还有几个;未知为 null。 */
   ahead?: number | null;
   /** phase='retrying' 时的第几次/共几次。 */
   attempt?: number;
   max?: number;
+  /** 画卷：当前画到第几页（1 起）；单图也为 1。 */
+  page?: number;
+  /** 画卷：本次一共几页。 */
+  pages?: number;
 }
 
 export interface GenerateResult {
@@ -280,6 +292,77 @@ export interface PublicParsedPrompt {
   text: string;
 }
 
+/* —— 画卷：预设 + 画师串的按需生成 —— */
+
+/** 一套提示词预设的只读摘要。不给 entries 正文：第三方不需要改用户预设。 */
+export interface PublicPromptPreset {
+  id: string;
+  name: string;
+  backend: BackendId;
+  /** single = 单图；comic = 漫画分镜页。 */
+  mode: 'single' | 'comic';
+}
+
+/** 画师串的只读摘要。仅 NAI 有；ComfyUI 返回空数组。 */
+export interface PublicArtistPreset {
+  id: string;
+  name: string;
+  /** 画师串正文。 */
+  prompt: string;
+  /** 预览图路径（可能为空）。 */
+  previewPath?: string;
+}
+
+/** 画卷生成的一张/一页结果。 */
+export interface PublicRecipePage {
+  /** 落盘路径；save=false 或落盘失败时为 null。 */
+  path: string | null;
+  /** 完整 tag 原文（含 `<bbi_image>` 壳与 `<comic>`）。 */
+  prompt: string;
+  seed: number;
+  width: number;
+  height: number;
+  charactersApplied: boolean;
+}
+
+export interface PublicRecipeRequest {
+  /**
+   * 目标楼层（ST 零基 mesid）。可以给多楼：它们会被清洗后按顺序拼成一段目标正文，
+   * 页面位置仍由 AI 输出，但画卷不写回正文，所以不需要楼层坐标。
+   */
+  floors: number[];
+  /** 提示词预设 id。必须是 listPromptPresets() 返回的之一，且 backend 与当前后端一致。 */
+  presetId: string;
+  /** 画师串 id；省略 = 用户当前画师串，空串 = 不用画师串。 */
+  artistId?: string;
+  /** 画幅方向；缺省 portrait。渠道锁定方向时仍以渠道为准。 */
+  size?: Orientation;
+  /** 本次覆盖预设的最少/最多页数；缺省用柏宝绘当前自动 tag 设置。 */
+  minPages?: number;
+  maxPages?: number;
+  /** 本次覆盖“携带最近 AI 楼数”；缺省用柏宝绘设置。 */
+  contextMessages?: number;
+  /**
+   * 落盘分组名。最终目录是 `柏宝绘_<group>`。
+   * 画卷传 `画卷_<作品名>`，于是图在柏宝绘图库里也能按作品找到。
+   */
+  group?: string;
+  /** 本作临时设定（服装等）。只进本次提示词，不写角色库、不写正文。 */
+  note?: string;
+  /** 默认 true。 */
+  save?: boolean;
+}
+
+export interface PublicRecipeResult {
+  apiVersion: typeof PUBLIC_API_VERSION;
+  pluginVersion: string;
+  pages: PublicRecipePage[];
+  backend: BackendId;
+  presetId: string;
+  /** 本次实际使用的画师串 id；未指定/无画师串时为空串。 */
+  artistId: string;
+}
+
 export interface STBaiBaiImageApi {
   /** 本接口数据结构的版本。第三方按它判兼容(当前恒为 1)。 */
   readonly apiVersion: typeof PUBLIC_API_VERSION;
@@ -302,4 +385,17 @@ export interface STBaiBaiImageApi {
   deleteImage(path: string): Promise<boolean>;
   /** 按柏宝绘的口径解析 tag 原文(含 `<bbi_image>` 壳)。 */
   parsePrompt(raw: string): PublicParsedPrompt;
+  /** 列可用的提示词预设（内置 + 用户自定义）。 */
+  listPromptPresets(): PublicPromptPreset[];
+  /** 列可用的画师串（内置 + 用户自定义）；ComfyUI 下为空数组。 */
+  listArtists(): PublicArtistPreset[];
+  /**
+   * 按“预设 + 画师串”对指定楼层跑一次完整生成：
+   * 读正文/角色库 → 用预设写 tag → 用画师串出图 → 落盘写侧写。
+   * **不写正文、不写 extra、不改角色库**，图与提示词由调用方自己组织。
+   */
+  generateFromRecipe(
+    request: PublicRecipeRequest,
+    options?: GenerateOptions,
+  ): Promise<PublicRecipeResult>;
 }

@@ -164,6 +164,11 @@ export async function buildAutoTagMessages(
   taskNote?: string,
   /** 协议形态;runner 开跑时快照一份传进来,验收与收尾用同一份(缺省即时现算)。 */
   profile: AutoTagProfile = autoTagProfile(),
+  /**
+   * 目标正文块的标题（默认按 targetFloor 推断）。
+   * 画卷合并多楼时传“第50-52楼”，避免标题只写第一楼、正文却是多楼。
+   */
+  targetLabel?: string,
 ): Promise<ChatMsg[]> {
   const target = context.chat[targetFloor];
   const preparedTarget =
@@ -413,7 +418,7 @@ export async function buildAutoTagMessages(
           if (previous) content = previous;
           break;
         case 'target':
-          content = `${taskBlock}--- 目标正文｜${roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;
+          content = `${taskBlock}--- 目标正文｜${targetLabel || roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;
           break;
       }
       content = content.trim();

@@ -198,6 +198,17 @@ describe('generateImage', () => {
     });
   });
 
+  it('applies artistId only to this request and never mutates global settings', async () => {
+    naiReady();
+    settings.nai.activeArtistId = 'art_current';
+
+    await generateImage({ prompt: 'x', seed: 1, artistId: 'art_scroll' });
+
+    expect(vi.mocked(generateNaiImage).mock.calls[0][0].activeArtistId).toBe('art_scroll');
+    // 画卷画完不能把正文出图的画风一起换掉
+    expect(settings.nai.activeArtistId).toBe('art_current');
+  });
+
   it('says charactersApplied=false when the model cannot take them', async () => {
     naiReady('nai-diffusion-3');
     const characters = [{ name: 'a', tag: 'b', nl: '' }];

@@ -264,16 +264,30 @@ export async function generate(
   // NAI 要过并发闸门,可能先排一会儿队;ComfyUI 直接发,队列在服务端
   report({ phase: status.backend === 'nai' ? 'queued' : 'generating' });
 
+  const input: Parameters<typeof generateImage>[0] = {
+    prompt,
+    nl,
+    negative,
+    characters,
+    size,
+    seed,
+  };
+  if (typeof request.artistId === 'string') input.artistId = request.artistId;
+
   let output;
   try {
-    output = await generateImage({ prompt, nl, negative, characters, size, seed }, signal, {
-      onStart: () => report({ phase: 'generating' }),
-      onQueue: ahead => report({ phase: 'queued-remote', ahead }),
-      onRetry: retry =>
-        retry
-          ? report({ phase: 'retrying', attempt: retry.attempt, max: retry.max })
-          : report({ phase: 'generating' }),
-    });
+    output = await generateImage(
+      input,
+      signal,
+      {
+        onStart: () => report({ phase: 'generating' }),
+        onQueue: ahead => report({ phase: 'queued-remote', ahead }),
+        onRetry: retry =>
+          retry
+            ? report({ phase: 'retrying', attempt: retry.attempt, max: retry.max })
+            : report({ phase: 'generating' }),
+      },
+    );
   } catch (error) {
     throw toPublicError(error);
   }

@@ -1,0 +1,436 @@
+import { requestCompletion, requestViaMainApi } from '@/api/client';
+import { readBookMemory } from '@/autoTag/bookMemory';
+import { resolveCharAnchors } from '@/autoTag/charAnchors';
+import { prepareTargetText, type PreparedTargetText, type TargetSegment } from '@/autoTag/clean';
+import { parseComicPlan } from '@/autoTag/comicProtocol';
+import { autoTagProfile, buildAutoTagMessages } from '@/autoTag/prompt';
+import { parseImagePlan, type ImageInsertion, type ImagePlan } from '@/autoTag/protocol';
+import { BUILTIN_NAI_ARTISTS } from '@/backends/nai';
+import { normalizeOrientation, type Orientation } from '@/backends/size';
+import { deleteImageFileOnly, saveExternalImage } from '@/floor/storage';
+import { backendStatus, decideSeed, generateImage } from '@/generate';
+import type { GenerationMeta } from '@/generationMeta';
+import { getContext, isAiStoryMessage } from '@/st/context';
+import { serializeImageTag, stripImageTags } from '@/st/imageTagRegex';
+import {
+  charTagsBeforeFloor,
+  lockedCharTagNames,
+} from '@/state/charTags';
+import { getTagGenChannel, settings } from '@/state/settings';
+import { BUILTIN_PROMPT_PRESETS } from '@/autoTag/promptPresets';
+import { PLUGIN_VERSION } from '@/version';
+import { toPublicError, publicError } from './api';
+import {
+  PUBLIC_API_VERSION,
+  type GenerateOptions,
+  type PublicArtistPreset,
+  type PublicPromptPreset,
+  type PublicRecipePage,
+  type PublicRecipeRequest,
+  type PublicRecipeResult,
+} from './types';
+import type { PromptPreset } from '@/autoTag/promptPresets';
+
+/**
+ * 画卷：把「预设写 tag」与「画师串出图」串成一次按需调用。
+ *
+ * 与 runner 的分工：
+ * - runner 是「跟楼出图」，要把 tag 写回正文、写 extra、维护角色库与去重状态；
+ * - 这里是「独立创作」，只读正文与角色库，产出图与 tag 原文，**不碰聊天记录**。
+ *
+ * 因此本模块刻意不调用 runForFloor / applyMessageText / mutateStore。所有提示词
+ * 组装、解析、出图、落盘仍然复用既有实现，避免出现第二套会漂的逻辑。
+ */
+
+const MAX_FLOORS = 8;
+const MAX_PAGES = 12;
+const MAX_NOTE = 4000;
+
+function safeProgress(
+  onProgress: GenerateOptions['onProgress'],
+): (progress: Parameters<NonNullable<GenerateOptions['onProgress']>>[0]) => void {
+  if (typeof onProgress !== 'function') return () => {};
+  return progress => {
+    try {
+      onProgress(progress);
+    } catch (error) {
+      console.warn('[柏宝绘] 画卷 onProgress 回调异常', error);
+    }
+  };
+}
+
+function abortError(): Error {
+  const error = new Error('已取消');
+  error.name = 'AbortError';
+  return error;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+export function listPromptPresets(): PublicPromptPreset[] {
+  const seen = new Set<string>();
+  const list: PromptPreset[] = [];
+  for (const preset of [...(settings.autoTag.presets ?? []), ...BUILTIN_PROMPT_PRESETS]) {
+    if (!preset || seen.has(preset.id)) continue;
+    seen.add(preset.id);
+    list.push(preset);
+  }
+  return list.map(preset => ({
+    id: preset.id,
+    name: preset.name,
+    backend: preset.backend,
+    mode: preset.mode,
+  }));
+}
+
+export function listArtists(): PublicArtistPreset[] {
+  const seen = new Set<string>();
+  const out: PublicArtistPreset[] = [];
+  for (const artist of [...settings.nai.artistPresets, ...BUILTIN_NAI_ARTISTS]) {
+    if (!artist || seen.has(artist.id)) continue;
+    seen.add(artist.id);
+    out.push({
+      id: artist.id,
+      name: artist.name,
+      prompt: artist.prompt,
+      ...(artist.previewPath ? { previewPath: artist.previewPath } : {}),
+    });
+  }
+  return out;
+}
+
+function findPreset(id: string): PromptPreset | null {
+  return (
+    [...(settings.autoTag.presets ?? []), ...BUILTIN_PROMPT_PRESETS].find(
+      preset => preset.id === id,
+    ) ?? null
+  );
+}
+
+function sanitizeGroup(raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  const cleaned = text
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60)
+    .trim();
+  return cleaned || '画卷';
+}
+
+function floorLabel(floors: number[]): string {
+  if (floors.length === 1) return `第 ${floors[0] + 1} 楼`;
+  const first = floors[0] + 1;
+  const last = floors[floors.length - 1] + 1;
+  return `第 ${first}-${last} 楼`;
+}
+
+function buildTarget(
+  floors: number[],
+): { prepared: PreparedTargetText; label: string; first: number; sourceText: string } {
+  const context = getContext();
+  if (!context) throw publicError('invalid_args', 'SillyTavern 还没就绪');
+
+  const segments: TargetSegment[] = [];
+  const parts: string[] = [];
+  let lineOffset = 0;
+  let first = -1;
+  let sourceText = '';
+
+  for (const floor of floors) {
+    const message = context.chat?.[floor];
+    if (!isAiStoryMessage(message)) {
+      throw publicError('invalid_args', `第 ${floor + 1} 楼不是可绘制的 AI 剧情楼`);
+    }
+    const source = stripImageTags(message.mes);
+    const prepared = prepareTargetText(source, settings.excludes.customStripTags);
+    if (!prepared.segments.length) continue;
+    if (first < 0) {
+      first = floor;
+      sourceText = message.mes;
+    }
+    parts.push(`【第 ${floor + 1} 楼】\n${prepared.promptText}`);
+    for (const segment of prepared.segments) {
+      segments.push({
+        ...segment,
+        id: `P${segments.length + 1}`,
+        sourceLine: lineOffset + segment.sourceLine,
+      });
+    }
+    lineOffset += String(message.mes ?? '').split(/\r\n|\n|\r/).length + 2;
+  }
+
+  if (first < 0 || !parts.length) {
+    throw publicError('invalid_args', '目标楼层清洗后没有可绘制的叙事内容');
+  }
+  return {
+    prepared: { promptText: parts.join('\n\n'), segments },
+    label: `第 ${floors[0] + 1}${floors.length > 1 ? `-${floors[floors.length - 1] + 1}` : ''} 楼`,
+    first,
+    sourceText,
+  };
+}
+
+interface ParsedPlan {
+  plan: ImagePlan;
+}
+
+async function writePlan(
+  messages: Parameters<typeof requestCompletion>[1],
+  signal: AbortSignal | undefined,
+  source: string,
+  parse: (raw: string) => ImagePlan,
+): Promise<ImagePlan> {
+  const channel = getTagGenChannel();
+  const retries = Math.max(0, Math.floor(Number(settings.autoTag.retryCount) || 0));
+  let lastError = '';
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    throwIfAborted(signal);
+    try {
+      const box: ParsedPlan = { plan: { images: [], changes: [] } };
+      const validate = (raw: string) => {
+        box.plan = parse(raw);
+      };
+      if (channel) {
+        await requestCompletion(channel, messages, {
+          signal,
+          source: retries > 0 ? `${source} · 第 ${attempt + 1} 次` : source,
+          validate,
+        });
+      } else {
+        await requestViaMainApi(messages, {
+          signal,
+          source: retries > 0 ? `${source} · 第 ${attempt + 1} 次` : source,
+          validate,
+        });
+      }
+      return box.plan;
+    } catch (error) {
+      throwIfAborted(signal);
+      lastError = error instanceof Error ? error.message : String(error);
+      console.warn(`[柏宝绘] 画卷写 tag 失败（第 ${attempt + 1}/${retries + 1} 次）`, error);
+    }
+  }
+  throw publicError(
+    'backend_error',
+    `${lastError || 'AI 没有返回可解析的结果'}${retries > 0 ? `（已重试 ${retries} 次）` : ''}`,
+  );
+}
+
+export async function generateFromRecipe(
+  request: PublicRecipeRequest,
+  options: GenerateOptions = {},
+): Promise<PublicRecipeResult> {
+  if (!request || typeof request !== 'object') {
+    throw publicError('invalid_args', 'generateFromRecipe 需要一个参数对象');
+  }
+  if (!Array.isArray(request.floors) || !request.floors.length) {
+    throw publicError('invalid_args', 'floors 至少要有 1 楼');
+  }
+  const floors = [...new Set(request.floors)]
+    .filter(floor => Number.isInteger(floor) && floor >= 0)
+    .sort((a, b) => a - b)
+    .slice(0, MAX_FLOORS);
+  if (!floors.length) throw publicError('invalid_args', 'floors 必须是楼层号');
+
+  const preset = findPreset(String(request.presetId ?? ''));
+  if (!preset) throw publicError('invalid_args', '找不到指定的提示词预设');
+  if (preset.backend !== settings.defaultBackend) {
+    throw publicError(
+      'invalid_args',
+      `预设「${preset.name}」属于 ${preset.backend}，当前出图后端是 ${settings.defaultBackend}`,
+    );
+  }
+
+  const status = backendStatus();
+  if (!status.configured) throw publicError('not_configured', status.reason || '柏宝绘出图后端未配置');
+
+  if (preset.mode === 'comic' && settings.defaultBackend !== 'nai') {
+    throw publicError('invalid_args', '漫画分镜预设只能在 NAI 后端使用');
+  }
+
+  const report = safeProgress(options.onProgress);
+  const signal = options.signal;
+  const target = buildTarget(floors);
+  const context = getContext();
+  if (!context) throw publicError('invalid_args', 'SillyTavern 还没就绪');
+
+  const isComic = preset.mode === 'comic';
+  const baseMin = isComic ? settings.autoTag.minImages : 1;
+  const baseMax = isComic ? settings.autoTag.maxImages : 1;
+  const minPages = isComic
+    ? Math.max(0, Math.floor(Number(request.minPages ?? baseMin) || 0))
+    : 1;
+  const maxPages = isComic
+    ? Math.min(
+        MAX_PAGES,
+        Math.max(minPages, Math.floor(Number(request.maxPages ?? baseMax) || baseMin)),
+      )
+    : 1;
+  const contextMessages = Math.max(
+    1,
+    Math.min(
+      50,
+      Math.floor(Number(request.contextMessages ?? settings.autoTag.contextMessages) || 1),
+    ),
+  );
+
+  const optionsForPrompt = {
+    ...settings.autoTag,
+    activePresetId: preset.id,
+    comicMode: isComic,
+    minImages: minPages,
+    maxImages: maxPages,
+    contextMessages,
+  };
+  const memory = readBookMemory(target.first, target.sourceText, context.name1);
+  const entriesBefore = charTagsBeforeFloor(target.first);
+  const lockedNames = lockedCharTagNames();
+  const anchors = resolveCharAnchors(entriesBefore, lockedNames);
+  const note = typeof request.note === 'string' ? request.note.trim().slice(0, MAX_NOTE) : '';
+  const taskNote = [
+    `【画卷】本次目标：${floorLabel(floors)}。这是独立创作，不写回正文、不写入楼层卡片。`,
+    note ? `【本作临时设定｜仅本次，不写入角色库】\n${note}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  report({ phase: 'tagging' });
+  throwIfAborted(signal);
+
+  const messages = await buildAutoTagMessages(
+    context,
+    target.first,
+    optionsForPrompt,
+    memory,
+    target.prepared,
+    anchors.text,
+    taskNote,
+    autoTagProfile(),
+    `${floorLabel(floors)}（画卷）`,
+  );
+
+  const parse = (raw: string): ImagePlan =>
+    isComic
+      ? parseComicPlan(raw, target.prepared.segments, minPages, maxPages)
+      : parseImagePlan(raw, target.prepared.segments, 1, 1);
+
+  const plan = await writePlan(
+    messages,
+    signal,
+    `画卷（${floorLabel(floors)}）`,
+    parse,
+  );
+  throwIfAborted(signal);
+
+  const insertions: ImageInsertion[] = plan.images.slice(0, maxPages);
+  if (!insertions.length) {
+    throw publicError('backend_error', 'AI 没有选出可绘制的画面');
+  }
+
+  const group = sanitizeGroup(request.group);
+  const pages: PublicRecipePage[] = [];
+  const savedPaths: string[] = [];
+  const total = insertions.length;
+
+  try {
+  for (let index = 0; index < total; index += 1) {
+    throwIfAborted(signal);
+    const insertion = insertions[index];
+    report({ phase: 'generating', page: index + 1, pages: total });
+    const seed = decideSeed(settings.defaultBackend);
+    const size: Orientation = request.size
+      ? normalizeOrientation(request.size)
+      : insertion.size;
+
+    const output = await generateImage(
+      {
+        prompt: insertion.tag,
+        nl: insertion.nl,
+        negative: insertion.negative,
+        characters: insertion.characters,
+        comic: insertion.comic,
+        size,
+        seed,
+        artistId:
+          typeof request.artistId === 'string' ? request.artistId : undefined,
+      },
+      signal,
+      {
+        onStart: () => report({ phase: 'generating', page: index + 1, pages: total }),
+        onQueue: ahead =>
+          report({ phase: 'queued-remote', ahead, page: index + 1, pages: total }),
+        onRetry: retry =>
+          report(
+            retry
+              ? {
+                  phase: 'retrying',
+                  attempt: retry.attempt,
+                  max: retry.max,
+                  page: index + 1,
+                  pages: total,
+                }
+              : { phase: 'generating', page: index + 1, pages: total },
+          ),
+      },
+    );
+
+    const rawTag = serializeImageTag({
+      tag: insertion.tag,
+      nl: insertion.nl,
+      negative: insertion.negative,
+      characters: insertion.characters,
+      comic: insertion.comic,
+      size: output.size,
+    });
+
+    let path: string | null = null;
+    if (request.save !== false) {
+      report({ phase: 'saving', page: index + 1, pages: total });
+      try {
+        path = await saveExternalImage(group, rawTag, seed, output.result, output.meta);
+        if (path) savedPaths.push(path);
+      } catch (error) {
+        console.warn('[柏宝绘] 画卷图片落盘失败（图本身已拿到）', error);
+      }
+    }
+
+    const meta: GenerationMeta = output.meta;
+    pages.push({
+      path,
+      prompt: rawTag,
+      seed,
+      width: meta.width,
+      height: meta.height,
+      charactersApplied: output.charactersApplied,
+    });
+    output.result.revoke();
+  }
+  } catch (error) {
+    // 中途失败时，前面已经落盘的页没有目录指向它们，清掉，别在画卷专用目录里攒孤儿图。
+    for (const path of savedPaths) {
+      try {
+        await deleteImageFileOnly(path);
+      } catch {
+        /* 清理失败不掩盖原始错误 */
+      }
+    }
+    throw toPublicError(error);
+  }
+
+  return {
+    apiVersion: PUBLIC_API_VERSION,
+    pluginVersion: PLUGIN_VERSION,
+    pages,
+    backend: status.backend,
+    presetId: preset.id,
+    artistId: typeof request.artistId === 'string' ? request.artistId : '',
+  };
+}
+
+/** 对外错误归一：本模块内部已抛公共错误，其余统一走同一套 code。 */
+export function normalizeRecipeError(error: unknown): Error {
+  return toPublicError(error);
+}

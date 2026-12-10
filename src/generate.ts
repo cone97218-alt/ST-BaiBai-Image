@@ -51,6 +51,11 @@ export interface GenerateInput {
   size?: Orientation;
   /** 本次种子。由调用方经 decideSeed() 先行确定(埋点要在发请求前拿到它)。 */
   seed: number;
+  /**
+   * 本次临时使用的画师串 id（NAI 专用）。undefined = 用当前设置；空串 = 明确不用。
+   * 只影响这一次请求，不写回 settings。
+   */
+  artistId?: string;
 }
 
 /** 生成过程中的进度上报(卡片用它显示排队位置与退避进度)。 */
@@ -202,8 +207,13 @@ export async function generateImage(
     let result: ComfyImageResult;
     let meta: GenerationMeta;
     if (isNai) {
+      const nai = effectiveNai();
+      // 画卷的“这次用画师串 B”只在本次请求生效：复制一份设置改 activeArtistId，
+      // 绝不写回全局，否则画完画卷会把用户正文出图的画风一起改掉。
+      const naiForRequest =
+        input.artistId === undefined ? nai : { ...nai, activeArtistId: input.artistId };
       const output = await generateNaiImage(
-        effectiveNai(),
+        naiForRequest,
         // characters 原样透传:不支持的模型由 buildNaiParameters 自己滤掉(同一口径
         // naiSupportsCharacterPrompts),在这儿再滤一遍只会多一处会漂的判据
         {

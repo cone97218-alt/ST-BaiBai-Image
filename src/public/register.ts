@@ -15,6 +15,7 @@ import {
   listGallery,
   parsePrompt,
 } from './api';
+import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
 import {
   PUBLIC_API_VERSION,
   type GenerateOptions,
@@ -23,6 +24,7 @@ import {
   type PublicCapabilities,
   type PublicChangeListener,
   type PublicChangeNotice,
+  type PublicRecipeRequest,
   type STBaiBaiImageApi,
 } from './types';
 
@@ -48,6 +50,7 @@ const capabilities: PublicCapabilities = {
   imageMeta: true,
   deleteImage: true,
   parsePrompt: true,
+  recipe: true,
 };
 
 const listeners = new Set<PublicChangeListener>();
@@ -119,6 +122,10 @@ function createApi(): STBaiBaiImageApi {
     getImageMeta: (path: string) => getImageMeta(path),
     deleteImage: (path: string) => deleteImage(path),
     parsePrompt: (raw: string) => parsePrompt(raw),
+    listPromptPresets: () => listPromptPresets(),
+    listArtists: () => listArtists(),
+    generateFromRecipe: (request: PublicRecipeRequest, options?: GenerateOptions) =>
+      generateFromRecipe(request, options),
     subscribe(listener: PublicChangeListener) {
       if (typeof listener !== 'function') throw new TypeError('subscribe listener 必须是函数');
       listeners.add(listener);

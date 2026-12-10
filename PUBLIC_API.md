@@ -313,6 +313,43 @@ useBaiBaiImage(async api => {
 });
 ```
 
+## 画卷：按「预设 + 画师串」生成
+
+`generate` 只接最终 tag，不会用预设，也不能指定画师串。画卷需要的是完整链路：
+
+```js
+const api = globalThis.STBaiBaiImage;
+
+// 1. 看当前后端与可用配方
+const status = api.getBackendStatus();
+const presets = api.listPromptPresets(); // [{ id, name, backend, mode }]
+const artists = api.listArtists();       // [{ id, name, prompt, previewPath? }]
+
+// 2. 对第 50 楼（零基 mesid 49）跑一次
+const result = await api.generateFromRecipe({
+  floors: [49],
+  presetId: presets[0].id,
+  artistId: artists[0]?.id ?? '',
+  minPages: 2,
+  maxPages: 4,
+  group: '画卷_雨夜',       // 图落到 柏宝绘_画卷_雨夜/，在柏宝绘图库也能看到
+  note: '角色A全程固定白衬衫、黑长裤',
+});
+
+for (const page of result.pages) {
+  console.log(page.path, page.prompt, page.seed);
+}
+```
+
+行为约定：
+
+- **不写正文、不写 `message.extra`、不改角色库**；
+- 预设、画师串、正文清洗、角色库、世界书、出图、落盘、侧写全部复用柏宝绘现有实现；
+- `artistId` 传空串 = 明确不用画师串；省略 = 用用户当前画师串；
+- `floors` 可给多楼，会按顺序清洗拼接；画卷不写回正文，所以不需要楼层坐标；
+- 进度回调多一个 `tagging` 阶段，以及可选的 `page/pages`；
+- 图片默认落盘（`save: true`），侧写由柏宝绘照常写。
+
 ## 接口一览
 
 ```ts
@@ -323,6 +360,9 @@ interface STBaiBaiImageApi {
   getCharacters(options?: { floor?: number }): PublicCharacterList;
   getBackendStatus(): PublicBackendStatus;
   generate(request: GenerateRequest, options?: GenerateOptions): Promise<GenerateResult>;
+  listPromptPresets(): PublicPromptPreset[];
+  listArtists(): PublicArtistPreset[];
+  generateFromRecipe(request: PublicRecipeRequest, options?: GenerateOptions): Promise<PublicRecipeResult>;
   subscribe(listener: (notice: PublicChangeNotice) => void): () => void;
 }
 ```
