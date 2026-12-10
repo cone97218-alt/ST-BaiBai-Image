@@ -25,7 +25,9 @@ export type PromptMarkerKey =
   | 'worldInfo'
   | 'library'
   | 'history'
-  | 'target';
+  | 'target'
+  /** 文字预设专用：本次任务的临时需求、随机种子与篇幅。 */
+  | 'request';
 
 export interface PromptVariantOption {
   id: string;
@@ -746,7 +748,7 @@ export function resolveActivePromptPreset(
   return matchedBuiltin ?? (backend === 'comfyui' ? BUILTIN_COMFY_SINGLE_PRESET : BUILTIN_NAI_SINGLE_PRESET);
 }
 
-function normalizePromptEntry(raw: unknown, idx: number): PromptEntry | null {
+export function normalizePromptEntry(raw: unknown, idx: number): PromptEntry | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   const id = typeof o.id === 'string' && o.id.trim() ? o.id.trim() : `entry_${idx}`;
@@ -768,7 +770,8 @@ function normalizePromptEntry(raw: unknown, idx: number): PromptEntry | null {
       o.markerKey === 'worldInfo' ||
       o.markerKey === 'library' ||
       o.markerKey === 'history' ||
-      o.markerKey === 'target'
+      o.markerKey === 'target' ||
+      o.markerKey === 'request'
         ? o.markerKey
         : 'target';
   } else if (kind === 'variant') {

@@ -466,6 +466,17 @@ export {
   clonePromptPreset,
   isBuiltinPromptPreset,
 } from '@/autoTag/promptPresets';
+import {
+  normalizeTextPromptPresets,
+  resolveActiveTextPreset,
+  type TextPromptPreset,
+} from '@/autoTag/textPresets';
+
+/** 文字预设（留声稿）。与图片预设共用 PromptEntry，但单独一份列表与激活项。 */
+export interface TextGenSettings {
+  presets: TextPromptPreset[];
+  activePresetId: string;
+}
 
 export interface AutoTagSettings {
   /** 新 AI 正文落地后自动请求模型。 */
@@ -561,6 +572,8 @@ export interface ImageSettings {
   assignments: { tagGen: string };
   /** 自动判断并向正文插入生图 tag。 */
   autoTag: AutoTagSettings;
+  /** 文字预设（留声稿）：与图片预设分开存，共用 PromptEntry。 */
+  textGen: TextGenSettings;
   /** 排除设置(镜像共享存储;真身在 extensionSettings['baibai_exclude_settings'])。 */
   excludes: ExcludesSettings;
   /** 落盘存储行为(新图格式)。 */
@@ -735,6 +748,7 @@ function defaults(): ImageSettings {
         naiV5Thinking: '',
       },
     },
+    textGen: { presets: [], activePresetId: '' },
     excludes: excludesDefaults(),
     storage: { saveAsJpeg: true },
   };
@@ -1359,6 +1373,12 @@ function normalize(raw: unknown): ImageSettings {
       return { prompts, presets, activePresetId, activePresetMap };
     })(),
   };
+  const rg = (r.textGen ?? {}) as Partial<TextGenSettings>;
+  const normalizedTextGen = normalizeTextPromptPresets(rg.presets, rg.activePresetId);
+  merged.textGen = {
+    presets: normalizedTextGen.presets,
+    activePresetId: normalizedTextGen.activePresetId,
+  };
   merged.excludes = normalizeExcludes(r.excludes);
   // 存储行为:嵌套对象逐字段兜底(老数据无 storage 键 → 默认关)
   const rs = (r.storage ?? {}) as Partial<StoragePrefs>;
@@ -1392,6 +1412,7 @@ function applyInto(target: ImageSettings, src: ImageSettings): void {
   target.channels = src.channels;
   target.assignments = src.assignments;
   target.autoTag = src.autoTag;
+  target.textGen = src.textGen;
   target.excludes = src.excludes;
   target.storage = src.storage;
 }
@@ -1733,5 +1754,13 @@ export function activePromptPreset(): PromptPreset {
     settings.defaultBackend,
     settings.autoTag.comicMode,
     settings.autoTag.activePresetMap,
+  );
+}
+
+/** 获取当前激活的文字预设（留声稿）。 */
+export function activeTextPreset(): TextPromptPreset {
+  return resolveActiveTextPreset(
+    settings.textGen?.presets ?? [],
+    settings.textGen?.activePresetId,
   );
 }

@@ -8,6 +8,7 @@ import { fetchModels, testChannel } from '@/api/client';
 import PromptManager from './PromptManager.vue';
 import {
   activePromptPreset,
+  activeTextPreset,
   BACKENDS,
   IMAGE_DISPLAY_SIZES,
   newChannel,
@@ -118,7 +119,9 @@ function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
 }
 
 const promptManagerOpen = ref(false);
+const promptManagerScope = ref<'image' | 'text'>('image');
 const currentActivePreset = computed(() => activePromptPreset());
+const currentActiveTextPreset = computed(() => activeTextPreset());
 
 
 
@@ -772,8 +775,18 @@ async function confirmUpdate() {
             <span class="bbi-field-label">{{ currentActivePreset.name }}</span>
             <span class="bbi-field-value">{{ currentActivePreset.entries.filter(e => e.enabled).length }} / {{ currentActivePreset.entries.length }} 条目启用</span>
           </div>
-          <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="promptManagerOpen = true">
+          <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="promptManagerScope = 'image'; promptManagerOpen = true">
             <Icon name="edit" /> 管理提示词预设
+          </button>
+        </div>
+
+        <div class="bbi-channel-bar bbi-pm-summary-bar">
+          <div class="bbi-pm-summary-info">
+            <span class="bbi-field-label">文字预设 · {{ currentActiveTextPreset.name }}</span>
+            <span class="bbi-field-value">{{ currentActiveTextPreset.entries.filter(e => e.enabled).length }} / {{ currentActiveTextPreset.entries.length }} 条目启用</span>
+          </div>
+          <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="promptManagerScope = 'text'; promptManagerOpen = true">
+            <Icon name="edit" /> 管理文字预设
           </button>
         </div>
 
@@ -1004,7 +1017,7 @@ async function confirmUpdate() {
 
 
     <!-- ===== 提示词预设管理器弹窗 ===== -->
-    <PromptManager v-model:open="promptManagerOpen" />
+    <PromptManager v-model:open="promptManagerOpen" :initial-scope="promptManagerScope" />
 
     <ConfirmDialog
       v-model:open="updateConfirmOpen"

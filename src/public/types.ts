@@ -43,6 +43,8 @@ export interface PublicCapabilities {
   regenerate: true;
   /** 能读「这一楼画过哪些漫画页」（listComicFloors / getComicFloor）。 */
   comicFloors: true;
+  /** 能用文字预设生成可朗读文稿（listTextPresets / generateText）。 */
+  textGen: true;
 }
 
 /** 一个角色的外貌字段。键与柏宝绘设置页的「角色库」逐项对应。 */
@@ -321,6 +323,45 @@ export interface PublicArtistPreset {
   previewPath?: string;
 }
 
+/* —— 文字预设（留声稿）：给第三方生成可朗读短篇 —— */
+
+/** 一套文字预设的只读摘要。不给 entries 正文：第三方不需要改用户预设。 */
+export interface PublicTextPromptPreset {
+  id: string;
+  name: string;
+  /** 官方内置；第三方只能选，不能改。 */
+  builtin: boolean;
+  /** 期望输出：json = 结构化文稿；text = 纯文本。 */
+  output: 'json' | 'text';
+}
+
+export interface PublicGenerateTextRequest {
+  /** 文字预设 id，必须是 listTextPresets() 返回的之一。 */
+  presetId: string;
+  /** 这次的临时需求。 */
+  brief: string;
+  /** 随机种子，写进任务块，方便复现。缺省 0。 */
+  seed?: number;
+  /** 上下文开关；缺省全开。 */
+  context?: {
+    recentFloors?: number;
+    anchorFloor?: number;
+  };
+  /** 'sub' = 柏宝绘副 API（默认）；'main' = 酒馆主 API（generateRaw）。 */
+  channel?: 'sub' | 'main';
+}
+
+export interface PublicGenerateTextResult {
+  apiVersion: typeof PUBLIC_API_VERSION;
+  pluginVersion: string;
+  /** 模型返回的原始文本；json 预设由调用方自行解析。 */
+  text: string;
+  channel: 'sub' | 'main';
+  /** 副 API 的模型名；主 API 为空串。 */
+  model: string;
+  presetId: string;
+}
+
 /** 画卷生成的一张/一页结果。 */
 export interface PublicRecipePage {
   /** 落盘路径；save=false 或落盘失败时为 null。 */
@@ -331,6 +372,8 @@ export interface PublicRecipePage {
   width: number;
   height: number;
   charactersApplied: boolean;
+  /** 对应目标正文里的位置编号（P1/P2…）；文字稿出图时用来把图绑回台词段落。 */
+  position?: string;
 }
 
 /** 画卷计划的一页：LLM 拆完分镜后的原始描述，不含图片。 */
@@ -347,6 +390,8 @@ export interface PublicRecipePlanPage {
   comic?: unknown;
   /** 画幅方向。 */
   size?: Orientation;
+  /** 对应目标正文里的位置编号（P1/P2…）。 */
+  position?: string;
 }
 
 /** 一话的完整出图计划；存下来就能不重跑 LLM 继续画。 */
@@ -358,8 +403,16 @@ export interface PublicRecipeRequest {
   /**
    * 目标楼层（ST 零基 mesid）。可以给多楼：它们会被清洗后按顺序拼成一段目标正文，
    * 页面位置仍由 AI 输出，但画卷不写回正文，所以不需要楼层坐标。
+   * 与 `text` 二选一：给了 text 就不读楼层。
    */
-  floors: number[];
+  floors?: number[];
+  /**
+   * 直接给一段现成文字（例如留声生成的故事稿）。给了它就不需要 floors，
+   * 预设、角色库、画师串、正负词、出图与落盘仍走同一条流水线。
+   */
+  text?: string;
+  /** 配合 text：角色库/世界书/柏宝书记忆的锚点楼；缺省当前最后一条。 */
+  anchorFloor?: number;
   /** 提示词预设 id。必须是 listPromptPresets() 返回的之一，且 backend 与当前后端一致。 */
   presetId: string;
   /** 画师串 id；省略 = 用户当前画师串，空串 = 不用画师串。 */
@@ -518,6 +571,17 @@ export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三
   listPromptPresets(): PublicPromptPreset[];
   /** 列可用的画师串（内置 + 用户自定义）；ComfyUI 下为空数组。 */
   listArtists(): PublicArtistPreset[];
+  /** 列可用的文字预设（内置 + 用户自定义）。 */
+  listTextPresets(): PublicTextPromptPreset[];
+  /**
+   * 用文字预设生成一段可朗读的短篇文稿。
+   * 走柏宝绘的副 API（或酒馆主 API），复用角色卡/人设/世界书/最近楼层，
+   * **不写聊天记录、不改正文**。
+   */
+  generateText(
+    request: PublicGenerateTextRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<PublicGenerateTextResult>;
   /**
    * 按“预设 + 画师串”对指定楼层跑一次完整生成：
    * 读正文/角色库 → 用预设写 tag → 用画师串出图 → 落盘写侧写。

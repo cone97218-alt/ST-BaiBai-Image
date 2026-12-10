@@ -126,7 +126,7 @@ function backendThinkingPrompt(options: AutoTagSettings, nlOn: boolean, naiCharP
   return expandNlSections((options.prompts?.comfyThinking ?? '').trim() || DEFAULT_COMFY_THINKING, nlOn);
 }
 
-function recentFloors(context: STContext, targetFloor: number, count: number): number[] {
+export function recentFloors(context: STContext, targetFloor: number, count: number): number[] {
   const aiFloors: number[] = [];
   for (let floor = 0; floor <= targetFloor; floor += 1) {
     const message = context.chat[floor];
@@ -141,7 +141,7 @@ function recentFloors(context: STContext, targetFloor: number, count: number): n
   return floors;
 }
 
-function roleLabel(context: STContext, floor: number): string {
+export function roleLabel(context: STContext, floor: number): string {
   const message = context.chat[floor];
   if (message.is_user) return `user（${message.name || context.name1 || 'User'}）`;
   return `assistant（${message.name || context.name2 || 'Assistant'}）`;
@@ -419,6 +419,9 @@ export async function buildAutoTagMessages(
           break;
         case 'target':
           content = `${taskBlock}--- 目标正文｜${targetLabel || roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;
+          break;
+        case 'request':
+          // 文字预设专用标记；图片预设里不出现，出现时也不注入任何内容。
           break;
       }
       content = content.trim();

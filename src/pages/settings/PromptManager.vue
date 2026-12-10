@@ -15,15 +15,45 @@ import {
   type PromptMarkerKey,
   type PromptPreset,
 } from '@/autoTag/promptPresets';
+import {
+  BUILTIN_TEXT_PRESETS,
+  cloneTextPromptPreset,
+  isBuiltinTextPreset,
+  newTextPromptPreset,
+  normalizeTextPromptPresets,
+  resolveActiveTextPreset,
+  type TextPromptPreset,
+} from '@/autoTag/textPresets';
 import { settings, activePromptPreset } from '@/state/settings';
 
 const props = defineProps<{
   open: boolean;
+  /** 从设置页哪个按钮进来：图片预设 / 文字预设。 */
+  initialScope?: 'image' | 'text';
 }>();
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void;
 }>();
+
+type PresetScope = 'image' | 'text';
+/** 两种预设的共同形状：模板列表面板与条目编辑器只依赖这些字段。 */
+type EditorPreset = {
+  id: string;
+  name: string;
+  builtin?: boolean;
+  entries: PromptEntry[];
+};
+
+/** 图片预设 / 文字预设共用一个编辑器，按 scope 切换数据源。 */
+const scope = ref<PresetScope>(props.initialScope ?? 'image');
+
+watch(
+  () => props.open,
+  open => {
+    if (open) scope.value = props.initialScope ?? 'image';
+  },
+);
 
 function close() {
   emit('update:open', false);
@@ -45,7 +75,15 @@ const isComicMode = computed(() => currentBackend.value === 'nai' && !!settings.
 const targetMode = computed(() => (isComicMode.value ? 'comic' : 'single'));
 
 // 适合当前后端与模式的全部预设（内置 + 用户自定义）
-const availablePresets = computed<PromptPreset[]>(() => {
+const availablePresets = computed<EditorPreset[]>(() => {
+  if (scope.value === 'text') {
+    const userPresets = settings.textGen?.presets ?? [];
+    const byId = new Map<string, TextPromptPreset>();
+    for (const preset of BUILTIN_TEXT_PRESETS) byId.set(preset.id, preset);
+    for (const preset of userPresets) byId.set(preset.id, preset);
+    return [...byId.values()];
+  }
+
   const baseBuiltin =
     currentBackend.value === 'nai'
       ? isComicMode.value
@@ -63,12 +101,28 @@ const availablePresets = computed<PromptPreset[]>(() => {
   return [builtin, ...userPresets];
 });
 
-function ensurePresetInSettings(preset: PromptPreset): PromptPreset {
+function ensurePresetInSettings(preset: EditorPreset): EditorPreset {
+  if (scope.value === 'text') {
+    if (!settings.textGen) settings.textGen = { presets: [], activePresetId: '' };
+    if (!settings.textGen.presets) settings.textGen.presets = [];
+    const found = settings.textGen.presets.find(p => p.id === preset.id);
+    if (found) return found;
+    if (isBuiltinTextPreset(preset.id)) {
+      const source = BUILTIN_TEXT_PRESETS.find(p => p.id === preset.id) ?? (preset as TextPromptPreset);
+      const clone = cloneTextPromptPreset(source, source.name);
+      clone.id = source.id;
+      clone.builtin = true;
+      settings.textGen.presets.push(clone);
+      return clone;
+    }
+    return preset;
+  }
+
   if (!settings.autoTag.presets) settings.autoTag.presets = [];
   const found = settings.autoTag.presets.find(p => p.id === preset.id);
   if (found) return found;
   if (isBuiltinPromptPreset(preset.id)) {
-    const clone = clonePromptPreset(preset, preset.name);
+    const clone = clonePromptPreset(preset as PromptPreset, preset.name);
     clone.id = preset.id;
     clone.builtin = true;
     settings.autoTag.presets.push(clone);
@@ -78,14 +132,29 @@ function ensurePresetInSettings(preset: PromptPreset): PromptPreset {
 }
 
 // 当前正在编辑与查看的预设
-const currentPreset = computed<PromptPreset>(() => {
+const currentPreset = computed<EditorPreset>(() => {
+  if (scope.value === 'text') {
+    const active = resolveActiveTextPreset(
+      settings.textGen?.presets ?? [],
+      settings.textGen?.activePresetId,
+    );
+    return ensurePresetInSettings(active);
+  }
   return ensurePresetInSettings(activePromptPreset());
 });
 
-const isBuiltin = computed(() => isBuiltinPromptPreset(currentPreset.value.id));
+const isBuiltin = computed(() =>
+  scope.value === 'text'
+    ? isBuiltinTextPreset(currentPreset.value.id)
+    : isBuiltinPromptPreset(currentPreset.value.id),
+);
 
 // 切换预设
 function selectPreset(id: string) {
+  if (scope.value === 'text') {
+    settings.textGen.activePresetId = id;
+    return;
+  }
   settings.autoTag.activePresetId = id;
   if (!settings.autoTag.activePresetMap) settings.autoTag.activePresetMap = {};
   settings.autoTag.activePresetMap[`${currentBackend.value}:${targetMode.value}`] = id;
@@ -93,6 +162,18 @@ function selectPreset(id: string) {
 
 // 新建预设
 function handleNewPreset() {
+  if (scope.value === 'text') {
+    if (!settings.textGen) settings.textGen = { presets: [], activePresetId: '' };
+    if (!settings.textGen.presets) settings.textGen.presets = [];
+    const name = `文字预设 ${settings.textGen.presets.length + 1}`;
+    const p = newTextPromptPreset(name);
+    p.builtin = false;
+    settings.textGen.presets.push(p);
+    selectPreset(p.id);
+    toastr.success(`已创建文字预设「${name}」`, '文字预设');
+    return;
+  }
+
   const name = `${currentBackend.value === 'nai' ? 'NAI' : 'ComfyUI'} ${isComicMode.value ? '漫画' : '单图'}自定义预设 ${(settings.autoTag.presets ?? []).length + 1}`;
   const p = newPromptPreset(name, currentBackend.value, isComicMode.value ? 'comic' : 'single');
   p.builtin = false;
@@ -104,7 +185,19 @@ function handleNewPreset() {
 
 // 克隆当前预设
 function handleClonePreset() {
-  const source = currentPreset.value;
+  if (scope.value === 'text') {
+    if (!settings.textGen) settings.textGen = { presets: [], activePresetId: '' };
+    if (!settings.textGen.presets) settings.textGen.presets = [];
+    const source = currentPreset.value as TextPromptPreset;
+    const p = cloneTextPromptPreset(source, `${source.name} 副本`);
+    p.builtin = false;
+    settings.textGen.presets.push(p);
+    selectPreset(p.id);
+    toastr.success(`已克隆文字预设「${p.name}」`, '文字预设');
+    return;
+  }
+
+  const source = currentPreset.value as PromptPreset;
   const p = clonePromptPreset(source, `${source.name} 副本`);
   p.builtin = false;
   if (!settings.autoTag.presets) settings.autoTag.presets = [];
@@ -127,6 +220,16 @@ function askDeletePreset() {
 function confirmDeletePreset() {
   confirmDeletePresetOpen.value = false;
   const id = currentPreset.value.id;
+  if (scope.value === 'text') {
+    if (isBuiltinTextPreset(id)) return;
+    const idx = (settings.textGen?.presets ?? []).findIndex(p => p.id === id);
+    if (idx >= 0) {
+      settings.textGen.presets.splice(idx, 1);
+      if (settings.textGen.activePresetId === id) settings.textGen.activePresetId = '';
+      toastr.info('文字预设已删除', '文字预设');
+    }
+    return;
+  }
   if (isBuiltinPromptPreset(id)) return;
   if (!settings.autoTag.presets) settings.autoTag.presets = [];
   const idx = settings.autoTag.presets.findIndex(p => p.id === id);
@@ -148,6 +251,13 @@ function askResetPreset() {
 
 function confirmResetPreset() {
   confirmResetPresetOpen.value = false;
+  if (scope.value === 'text') {
+    const source = BUILTIN_TEXT_PRESETS.find(p => p.id === currentPreset.value.id) ?? BUILTIN_TEXT_PRESETS[0];
+    currentPreset.value.entries = JSON.parse(JSON.stringify(source.entries)) as PromptEntry[];
+    toastr.success('已恢复为初始默认条目与内容', '文字预设');
+    return;
+  }
+
   const baseBuiltin =
     currentBackend.value === 'nai'
       ? isComicMode.value
@@ -162,15 +272,15 @@ function confirmResetPreset() {
 
 // 导出 JSON
 function exportPreset() {
-  const data = JSON.stringify(currentPreset.value, null, 2);
+  const data = JSON.stringify({ kind: scope.value, ...currentPreset.value }, null, 2);
   const blob = new Blob([data], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `BBI_PromptPreset_${currentPreset.value.name}_${Date.now()}.json`;
+  a.download = `BBI_${scope.value === 'text' ? 'TextPreset' : 'PromptPreset'}_${currentPreset.value.name}_${Date.now()}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  toastr.success('预设已导出为 JSON', '提示词预设');
+  toastr.success('预设已导出为 JSON', scope.value === 'text' ? '文字预设' : '提示词预设');
 }
 
 // 导入 JSON
@@ -191,6 +301,29 @@ function onFileSelected(e: Event) {
       const parsed = JSON.parse(content) as unknown;
       if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as Record<string, unknown>).entries)) {
         throw new Error('无效的预设 JSON 格式');
+      }
+      if (scope.value === 'text') {
+        if (!settings.textGen) settings.textGen = { presets: [], activePresetId: '' };
+        if (!settings.textGen.presets) settings.textGen.presets = [];
+        const raw = parsed as TextPromptPreset & { kind?: string };
+        const normalized = normalizeTextPromptPresets(
+          [
+            {
+              ...raw,
+              id: `text_preset_${Date.now()}`,
+              name: `${raw.name || '导入预设'} (导入)`,
+              builtin: false,
+            },
+          ],
+          '',
+        );
+        const imported = normalized.presets[0];
+        if (!imported) throw new Error('导入的文字预设没有有效条目');
+        imported.builtin = false;
+        settings.textGen.presets.push(imported);
+        selectPreset(imported.id);
+        toastr.success(`文字预设「${imported.name}」导入成功`, '文字预设');
+        return;
       }
       const imported = clonePromptPreset(parsed as PromptPreset, `${(parsed as Record<string, unknown>).name || '导入预设'} (导入)`);
       imported.builtin = false;
@@ -444,6 +577,7 @@ const MARKER_NAMES: Record<PromptMarkerKey, string> = {
   library: '角色固定外貌库',
   history: '历史上下文',
   target: '目标正文',
+  request: '本集要求',
 };
 
 const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
@@ -453,6 +587,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   library: '动态注入本楼的角色固定外貌库档案与柏宝书记忆。',
   history: '动态携带清洗后的最近上下文楼层对话。',
   target: '动态插入带 P 编号的当前目标正文与任务重写说明。',
+  request: '文字预设专用：动态插入这次输入的临时需求、随机种子和输出要求。',
 };
 </script>
 
@@ -462,10 +597,31 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
       <!-- 头部 -->
       <header class="bbi-modal-head bbi-pm-head">
         <div class="bbi-pm-title-group">
-          <span class="bbi-modal-title">提示词预设管理器</span>
-          <span class="bbi-pm-mode-badge" :class="isComicMode ? 'is-comic' : 'is-single'">
+          <span class="bbi-modal-title">{{ scope === 'text' ? '文字预设管理器' : '提示词预设管理器' }}</span>
+          <div class="bbi-pm-scope" role="tablist" aria-label="预设类型">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="scope === 'image'"
+              :class="{ 'is-on': scope === 'image' }"
+              @click="scope = 'image'"
+            >
+              图片预设
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="scope === 'text'"
+              :class="{ 'is-on': scope === 'text' }"
+              @click="scope = 'text'"
+            >
+              文字预设
+            </button>
+          </div>
+          <span v-if="scope === 'image'" class="bbi-pm-mode-badge" :class="isComicMode ? 'is-comic' : 'is-single'">
             {{ currentBackend === 'nai' ? 'NAI' : 'ComfyUI' }} · {{ isComicMode ? '漫画模式' : '单图模式' }}
           </span>
+          <span v-else class="bbi-pm-mode-badge is-text">文字 · 留声稿</span>
           <span v-if="toolbarCollapsed" class="bbi-pm-head-summary" :title="currentPreset.name">
             {{ currentPreset.name }} · {{ currentPreset.entries.filter(e => e.enabled).length }}/{{ currentPreset.entries.length }} 启用
           </span>
@@ -928,6 +1084,36 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bbi-pm-scope {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(var(--bbi-text-rgb, 255, 255, 255), 0.06);
+  border: 1px solid var(--bbi-border);
+}
+
+.bbi-pm-scope button {
+  border: 0;
+  background: none;
+  color: var(--bbi-text-muted);
+  font-size: 11.5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.bbi-pm-scope button.is-on {
+  background: var(--bbi-accent);
+  color: var(--bbi-accent-contrast, #fff);
+  font-weight: 600;
+}
+
+.bbi-pm-mode-badge.is-text {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
 }
 
 .bbi-pm-mode-badge {

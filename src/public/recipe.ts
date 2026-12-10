@@ -176,11 +176,27 @@ function buildTarget(
   };
 }
 
-interface ParsedPlan {
-  plan: ImagePlan;
+/** 直接吃一段现成文字：留声稿、外部脚本生成的故事，不走楼层。 */
+function buildTargetFromText(
+  text: string,
+  anchorFloor: number,
+): { prepared: PreparedTargetText; label: string; first: number; sourceText: string } {
+  const source = stripImageTags(text);
+  const prepared = prepareTargetText(source, settings.excludes.customStripTags);
+  if (!prepared.segments.length) {
+    throw publicError('invalid_args', '这段文字清洗后没有可绘制的叙事内容');
+  }
+  return {
+    prepared,
+    label: '留声文稿',
+    first: anchorFloor,
+    sourceText: source,
+  };
 }
 
-async function writePlan(
+interface ParsedPlan {
+  plan: ImagePlan;
+}async function writePlan(
   messages: Parameters<typeof requestCompletion>[1],
   signal: AbortSignal | undefined,
   source: string,
@@ -229,7 +245,7 @@ function planFromPublic(plan: PublicRecipePlan): ImagePlan {
   return {
     images: pages
       .map((page): ImageInsertion => ({
-        position: '',
+        position: String(page?.position || ''),
         sourceLine: 0,
         tag: String(page?.tag || '').trim(),
         nl: typeof page?.nl === 'string' ? page.nl : '',
@@ -261,6 +277,7 @@ function planToPublic(pages: ImageInsertion[]): PublicRecipePlan {
       characters: page.characters.map((character) => ({ ...character })),
       comic: page.comic,
       size: page.size,
+      position: page.position,
     })),
   };
 }
@@ -283,14 +300,18 @@ export async function generateFromRecipe(
   if (!request || typeof request !== 'object') {
     throw publicError('invalid_args', 'generateFromRecipe 需要一个参数对象');
   }
-  if (!Array.isArray(request.floors) || !request.floors.length) {
-    throw publicError('invalid_args', 'floors 至少要有 1 楼');
+  const rawText = typeof request.text === 'string' ? request.text.trim() : '';
+  const hasText = rawText.length > 0;
+  if (!hasText && (!Array.isArray(request.floors) || !request.floors.length)) {
+    throw publicError('invalid_args', 'floors 至少要有 1 楼，或改用 text 直接给一段文字');
   }
-  const floors = [...new Set(request.floors)]
-    .filter(floor => Number.isInteger(floor) && floor >= 0)
-    .sort((a, b) => a - b)
-    .slice(0, MAX_FLOORS);
-  if (!floors.length) throw publicError('invalid_args', 'floors 必须是楼层号');
+  const floors = hasText
+    ? []
+    : [...new Set(request.floors ?? [])]
+        .filter(floor => Number.isInteger(floor) && floor >= 0)
+        .sort((a, b) => a - b)
+        .slice(0, MAX_FLOORS);
+  if (!hasText && !floors.length) throw publicError('invalid_args', 'floors 必须是楼层号');
 
   const preset = findPreset(String(request.presetId ?? ''));
   if (!preset) throw publicError('invalid_args', '找不到指定的提示词预设');
@@ -310,28 +331,42 @@ export async function generateFromRecipe(
 
   const report = safeProgress(options.onProgress);
   const signal = options.signal;
-  const target = buildTarget(floors);
   const context = getContext();
   if (!context) throw publicError('invalid_args', 'SillyTavern 还没就绪');
 
+  const lastFloor = Math.max(0, (context.chat?.length ?? 1) - 1);
+  const anchorFloor = Number.isInteger(request.anchorFloor)
+    ? Math.max(0, Math.min(lastFloor, Number(request.anchorFloor)))
+    : lastFloor;
+  const target = hasText ? buildTargetFromText(rawText, anchorFloor) : buildTarget(floors);
+  const targetLabel = hasText ? '留声文稿' : floorLabel(floors);
+
   const isComic = preset.mode === 'comic';
   const explicit = requestedSize(request.width, request.height);
+  /** 文字稿出图允许一次出多张（留声要 2–3 张背景），单图预设默认仍是一张。 */
+  const multiImage = hasText && !isComic;
   const baseMin = isComic ? settings.autoTag.minImages : 1;
-  const baseMax = isComic ? settings.autoTag.maxImages : 1;
+  const baseMax = isComic ? settings.autoTag.maxImages : multiImage ? 3 : 1;
   const minPages = isComic
     ? Math.max(0, Math.floor(Number(request.minPages ?? baseMin) || 0))
-    : 1;
+    : multiImage
+      ? Math.max(1, Math.min(MAX_PAGES, Math.floor(Number(request.minPages ?? 2) || 2)))
+      : 1;
   const maxPages = isComic
     ? Math.min(
         MAX_PAGES,
         Math.max(minPages, Math.floor(Number(request.maxPages ?? baseMax) || baseMin)),
       )
-    : 1;
+    : multiImage
+      ? Math.min(MAX_PAGES, Math.max(minPages, Math.floor(Number(request.maxPages ?? 3) || 3)))
+      : 1;
   const contextMessages = Math.max(
     1,
     Math.min(
       50,
-      Math.floor(Number(request.contextMessages ?? settings.autoTag.contextMessages) || 1),
+      Math.floor(
+        Number(request.contextMessages ?? (hasText ? 1 : settings.autoTag.contextMessages)) || 1,
+      ),
     ),
   );
 
@@ -349,7 +384,7 @@ export async function generateFromRecipe(
   const anchors = resolveCharAnchors(entriesBefore, lockedNames);
   const note = typeof request.note === 'string' ? request.note.trim().slice(0, MAX_NOTE) : '';
   const taskNote = [
-    `【画卷】本次目标：${floorLabel(floors)}。这是独立创作，不写回正文、不写入楼层卡片。`,
+    `【${hasText ? '留声' : '画卷'}】本次目标：${targetLabel}。这是独立创作，不写回正文、不写入楼层卡片。`,
     note ? `【本作临时设定｜仅本次，不写入角色库】\n${note}` : '',
   ]
     .filter(Boolean)
@@ -367,13 +402,13 @@ export async function generateFromRecipe(
     anchors.text,
     taskNote,
     autoTagProfile(),
-    `${floorLabel(floors)}（画卷）`,
+    `${targetLabel}（${hasText ? '留声' : '画卷'}）`,
   );
 
   const parse = (raw: string): ImagePlan =>
     isComic
       ? parseComicPlan(raw, target.prepared.segments, minPages, maxPages)
-      : parseImagePlan(raw, target.prepared.segments, 1, 1);
+      : parseImagePlan(raw, target.prepared.segments, minPages, maxPages);
 
   // 给了 plan 就跳过 LLM：续画/失败重来时不再消耗一次分镜生成。
   const resumed = request.plan ? planFromPublic(request.plan) : null;
@@ -382,7 +417,7 @@ export async function generateFromRecipe(
     (await writePlan(
       messages,
       signal,
-      `画卷（${floorLabel(floors)}）`,
+      `画卷（${targetLabel}）`,
       parse,
     ));
   throwIfAborted(signal);
@@ -506,6 +541,7 @@ export async function generateFromRecipe(
       width: meta.width,
       height: meta.height,
       charactersApplied: output.charactersApplied,
+      position: insertion.position,
     };
     // 并行时完成顺序是乱的：先按页号落位，再由 flushPages 按顺序逐页回调。
     pages[index] = page;

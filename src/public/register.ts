@@ -16,6 +16,7 @@ import {
   parsePrompt,
 } from './api';
 import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
+import { generateText, listTextPresets } from './text';
 import { regeneratePage } from './regenerate';
 import { getComicFloor, listComicFloors } from './comic';
 import {
@@ -28,6 +29,7 @@ import {
   type PublicChangeNotice,
   type PublicRecipeRequest,
   type PublicRegenerateRequest,
+  type PublicGenerateTextRequest,
   type STBaiBaiImageApi,
 } from './types';
 
@@ -56,6 +58,7 @@ const capabilities: PublicCapabilities = {
   recipe: true,
   regenerate: true,
   comicFloors: true,
+  textGen: true,
 };
 
 const listeners = new Set<PublicChangeListener>();
@@ -129,6 +132,9 @@ function createApi(): STBaiBaiImageApi {
     parsePrompt: (raw: string) => parsePrompt(raw),
     listPromptPresets: () => listPromptPresets(),
     listArtists: () => listArtists(),
+    listTextPresets: () => listTextPresets(),
+    generateText: (request: PublicGenerateTextRequest, options?: { signal?: AbortSignal }) =>
+      generateText(request, options),
     generateFromRecipe: (request: PublicRecipeRequest, options?: GenerateOptions) =>
       generateFromRecipe(request, options),
     regeneratePage: (request: PublicRegenerateRequest, options?: GenerateOptions) =>

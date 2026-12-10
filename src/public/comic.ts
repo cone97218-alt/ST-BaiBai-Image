@@ -126,24 +126,42 @@ function pickSlot(raw: string, slots: ImageSlot[], index: number): ImageSlot | u
   return exact ?? slots[index];
 }
 
-/** 读单楼漫画页；该楼没有漫画返回 null。 */
+/**
+ * 读单楼漫画页；该楼没有漫画返回 null。
+ *
+ * **两个来源**，缺一不可：
+ * - ① 正文里的 `<bbi_image>…</bbi_image>`（楼层卡片出图时写进去的）；
+ * - ② `extra.bbiImage` 落盘槽位里的 `prompt` 原文。
+ * 只读①时，"正文被别的东西清掉/改写过、但图还在"的楼层会被整个漏掉——图片记录和正文是两份
+ * 独立数据，没理由只认其中一份。②里已经出现过的页（按 prompt 原文去重）不重复计入。
+ */
 function readFloor(context: STContext, floor: number): PublicComicFloor | null {
   const message = context.chat[floor];
   if (!message || !isStoryMessage(message)) return null;
-  const mes = String(message.mes ?? '');
-  if (!mes.includes('<bbi_image')) return null;
-
-  const blocks = parseImageTags(mes);
-  if (!blocks.length) return null;
-
   const record = message as unknown as Record<string, unknown>;
   const swipeId = typeof record.swipe_id === 'number' ? record.swipe_id : 0;
   const slots = slotsForSwipe(record, swipeId);
+
+  const mes = String(message.mes ?? '');
+  const blocks = mes.includes('<bbi_image') ? parseImageTags(mes) : [];
   const pages: PublicComicPage[] = [];
+  const consumed = new Set<ImageSlot>();
   for (let index = 0; index < blocks.length; index += 1) {
-    const page = toPublicPage(blocks[index], pickSlot(blocks[index], slots, index));
+    const slot = pickSlot(blocks[index], slots, index);
+    if (slot) consumed.add(slot);
+    const page = toPublicPage(blocks[index], slot);
     if (page) pages.push(page);
   }
+
+  // ② 正文里没有（或被清过）时，退回槽位里那份 prompt 原文
+  for (const slot of slots) {
+    if (consumed.has(slot)) continue;
+    const prompt = typeof slot.prompt === 'string' ? slot.prompt : '';
+    if (!prompt.includes('<comic>')) continue;
+    const page = toPublicPage(prompt, slot);
+    if (page) pages.push(page);
+  }
+
   if (!pages.length) return null;
 
   return {

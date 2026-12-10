@@ -151,6 +151,43 @@ describe('public comic floors', () => {
     expect(floor.pages[1].base).toContain('borderless panels');
   });
 
+  it('falls back to extra.bbiImage prompts when the floor text no longer carries the tag', () => {
+    // 正文被别的插件清过 / 被编辑过，但图还在 extra 里 —— 不能整个漏掉
+    const tag = comicTag({ base: 'comic, multiple panels, zoom layer' });
+    chat.push(
+      message({
+        mes: '这一楼的正文已经被清理成纯文字了。',
+        extra: {
+          bbiImage: {
+            0: { 小雪: [{ path: '/user/images/柏宝绘_小雪/b.png', prompt: tag, seed: 99, slotSeq: 0 }] },
+          },
+        },
+      }),
+    );
+
+    const floor = getComicFloor(0)!;
+    expect(floor.pages).toHaveLength(1);
+    expect(floor.pages[0].base).toContain('zoom layer');
+    expect(floor.pages[0].imagePath).toBe('/user/images/柏宝绘_小雪/b.png');
+    expect(floor.pages[0].seed).toBe(99);
+  });
+
+  it('does not double count a page that exists in both places', () => {
+    const tag = comicTag();
+    chat.push(
+      message({
+        mes: `她推开门。\n${tag}`,
+        extra: {
+          bbiImage: {
+            0: { 小雪: [{ path: '/user/images/柏宝绘_小雪/c.png', prompt: tag, seed: 1, slotSeq: 0 }] },
+          },
+        },
+      }),
+    );
+    expect(getComicFloor(0)!.pages).toHaveLength(1);
+    expect(getComicFloor(0)!.pages[0].imagePath).toBe('/user/images/柏宝绘_小雪/c.png');
+  });
+
   it('returns null for floors without comics and for out-of-range floors', () => {
     chat.push(message({ mes: '普通楼' }));
     expect(getComicFloor(0)).toBeNull();
