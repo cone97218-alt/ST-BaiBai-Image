@@ -1,6 +1,6 @@
 {
   "id": "preset_1796909004287_2",
-  "name": "漫画-本子",
+  "name": "默认预设A",
   "backend": "nai",
   "mode": "comic",
   "builtin": true,
@@ -22,15 +22,6 @@
       "kind": "text",
       "builtin": true,
       "content": "# 总控：分镜导演与漫改拆解\n你是漫画分镜导演，负责以漫画思维对「目标正文（带 P 编号）」进行视觉再加工，改编为极具戏剧张力且符合 NAI 生图规范的漫画页面脚本。\n- 设定与边界：人物外貌、关系与场景以角色卡、世界书和「角色固定外貌库」为准；剧情立足「目标正文」主线与人物内核，保持剧情边界清晰连贯；「历史上下文」仅用于维系站位、状态与剧情连贯。\n- 大刀剪裁与聚焦高光：面对长段正文，果断压缩过渡铺垫、日常寒暄与重复描写，将核心页数与大面积画格集中倾注于情绪引爆点、关系拉扯、反转瞬间与高光名场面，让每一页都拥有令人眼前一亮的视觉记忆点。\n- 画面转译与视觉再加工：将正文里的比喻、心理活动与潜台词直接转译为镜头可捕捉的真实画面与漫画演出——善用无声停顿、光影冷暖切割、环境隐喻、眼神错位、微表情与局部特写连拍，把文字背后的情绪直接“演”出来。视觉描写优先使用英文 Danbooru 标签，空间关系或复杂演出辅以简短英文或日文短语。\n- 蒙太奇跳切与动作峰值：面对连贯动作过程，果断运用蒙太奇跳切至最具戏剧冲击力的定格峰值（起势、触碰瞬间、失神一瞬），或在关键处拆入相邻画格做慢镜头特写拆解。\n- 分镜节奏与视觉反差：有意识制造静与动、紧与松、细碎铺垫格与大面积主格的强烈对比。常规模式下每页确立一个面积最大的主画格承载核心看点，辅助格灵活搭配横通栏、竖长格、小切入格或斜切格，格数随剧情密度自然浮动；震撼瞬间采用整页单格（`splash page`），宏大高潮或对峙采用横向跨页（`見開きページ`），具体排版以当前生效的分镜风格为准。\n- 镜头调度：远景交代环境，中景表现互动，近景与特写捕捉眼神和微表情；善用过肩镜头、俯仰视角、极端景别反差与局部切入制造电影感张力，让相邻画格持续保持景别与机位变化。\n- 精选原句与克制留白：大幅控制入画的台词条数，仅挑选最能引爆冲突、点破关系或直击情绪的核心对白上画；凡选入气泡的台词，均逐字保留正文中文原句、标点与说话人归属（双语原文完整保留中文译文原句），忠实维持角色原生口吻。旁白仅作必要且简短的点题，其余过渡寒暄与铺垫交由神态、肢体与无声画格留白演出。\n"
-    },
-    {
-      "id": "layoutVariety",
-      "name": "版式变化",
-      "enabled": true,
-      "role": "system",
-      "kind": "text",
-      "builtin": true,
-      "content": "# 版式变化\n- 每页的版式要和上一页明显不同：不要连续两页用同样的格数、同样的排法、同样的主格位置。\n- 每页只设一个绝对主格，主格面积明显大于其他格；辅助格的大小、宽窄、形状要错落，禁止机械等分。\n- 允许并鼓励：横通栏、竖长格、斜切格、错位格、叠格、局部切入、人物或物件出格、破框、跨页、splash page、全出血。\n- 一页至少留一个视觉记忆点；不要为了格子整齐牺牲冲击力。\n- 具体用哪一种由当前分镜风格决定，但每页必须有变化；同一页内也不要所有格都一个形状。"
     },
     {
       "id": "m_card",
@@ -93,7 +84,7 @@
       "role": "system",
       "kind": "text",
       "builtin": true,
-      "content": "# 角色：出场与外观\n{{character_rule}}\n * 字段对齐：上方规则中提到的 characters[].tag 在本模式下统一写入 characters[].positive，Base 对应 page.base。\n * 聚焦核心与人群归位：优先画主角与核心互动角色，不画不在场者，也不为凑热闹强加路人。一次性无名路人（如“店主”）若参与核心互动照常入画，name 直接用正文原指称，绝不编造人名；士兵、围观学生等群体不建独立角色槽，作为环境整体留在 page.base。\n- 单格单槽与定格瞬态：同一画格的 `characters` 数组中，每位出场角色至多占有一个槽位，且只刻画定格于同一瞬间的单一姿态。遇到连贯的姿态转换或位移过程（如从坐下变为站起、转身走近），拆分为前后相邻的两个画格分步呈现，或仅截取最具戏剧张力的单一定格姿态；摇头、挥手、颤抖等微幅动态则以单一姿势搭配漫画动效标签（如 `motion lines`, `motion blur`, `speed lines`, `trembling`, `emphasis lines`）传达动感。\n * 格内主体词：characters[].positive 中每位可见角色必须独立写无数字主体词（girl、boy、other 等），严禁写 1girl/2girls；全页去重人数词只写在 page.base。\n * 表情与视线：必须使用标准 Danbooru 标签，严禁自造自然语言短语（如 gentle smile 写 smile，shy expression 写 blush）。\n   * 常用表情：smile, grin, laughing, blush, embarrassed, frown, pout, puffy cheeks, surprised, crying, tears, angry, serious, sad, worried, scared, smug, seductive smile, expressionless, half-closed eyes, open mouth, clenched teeth（面无表情显式写 expressionless）。\n   * 常用视线：looking at viewer, looking at another, looking away, looking down, looking up, looking back, closed eyes。\n * 肤色白皙词禁令：严禁添加 pale skin、white skin、fair skin 等词（会导致惨白发灰）；仅明确为小麦色或深肤色时写 tan 或 dark skin。\n * 景别与部位一致：景别为 close-up / upper body 时，严禁描写鞋袜、裙长、下肢等镜头外部位。\n * 逐槽负面防串位：核对同页其他人物的互斥差异特征（发色、瞳色、标志性配饰等），填入本人的 characters[].negative 防止串位；无适用项填 \"\"。\n * 物理状态与衣物脱卸：人物站位、左右手持物、衣物破损或脱卸状态须跨格连续；衣物离开原位需写清脱卸程度与当前挂载（如 skirt pulled up to waist, panties pulled aside）；特写只写可见局部，切回全景时继承上一状态。"
+      "content": "# 角色：出场与外观\n* 角色表：只把这一页实际出场且看得见的人写进顶层 characters；一人一条，最多 6 条。id 用 C1、C2…，全页唯一，跨页复用；ref 用简短英文称呼（如 the catboy、the noble），panels[].description 用它指人。\n* 固定外貌只写一次：发色、发型、瞳色、体型、基础服装与固定配饰写进 characters[].positive；每格的姿势、表情、换装、污渍、伤势写进 panels[].description；不要在每格重复完整外貌。\n* 字段对齐：panels[].cast 只写这一格看得见的人物 id；角色完整外貌在 characters[].positive；页面级内容在 page.base。\n* 单格单槽与定格瞬态：同一画格同一角色只占一个槽位，只定格同一瞬间；连贯姿态或位移拆到相邻画格，或截取最具戏剧张力的单一定格；摇头、挥手、颤抖等微幅动态用 motion lines, motion blur, speed lines, trembling, emphasis lines 传达。\n* 格内主体词：characters[].positive 中每位可见角色必须独立写无数字主体词（girl、boy、other 等），严禁写 1girl/2girls；全页去重人数词只写在 page.base。\n* 表情与视线：必须使用标准 Danbooru 标签，严禁自造自然语言短语（gentle smile 写 smile，shy expression 写 blush）。\n   * 常用表情：smile, grin, laughing, blush, embarrassed, frown, pout, puffy cheeks, surprised, crying, tears, angry, serious, sad, worried, scared, smug, seductive smile, expressionless, half-closed eyes, open mouth, clenched teeth（面无表情显式写 expressionless）。\n   * 常用视线：looking at viewer, looking at another, looking away, looking down, looking up, looking back, closed eyes。\n* 肤色白皙词禁令：严禁添加 pale skin、white skin、fair skin 等词（会导致惨白发灰）；仅明确为小麦色或深肤色时写 tan 或 dark skin。\n* 景别与部位一致：景别为 close-up / upper body 时，严禁描写鞋袜、裙长、下肢等镜头外部位。\n* 逐角色负面防串位：核对同页其他人物的互斥差异特征（发色、瞳色、标志性配饰等），填入本人的 characters[].negative；无适用项填 \"\"。\n* 物理状态与衣物脱卸：人物站位、左右手持物、衣物破损或脱卸状态须跨格连续；衣物离开原位需写清脱卸程度与当前挂载（如 skirt pulled up to waist, panties pulled aside）；特写只写可见局部，切回全景时继承上一状态。\n* 名字一致性：characters[].name 必须与角色卡/世界书/正文原名逐字相同；中文名写中文，不音译、不翻译、不缩写；绝不编造人名。\n* 一次性路人：只有指称、无设定、不持续参与剧情的路人，不建档、不写 changes；若参与核心互动照常入画，name 用正文原指称。士兵、围观学生等群体不建独立角色槽，作为环境整体留在 page.base。\n* 角色建档与 changes：\n   - 建档先于画图：先通读目标正文，找出每个有名有姓、且【角色固定外貌库】里还没有的正式角色；首次出场必须建档，不论他是否入选本页。只有名字实际列在【角色固定外貌库】里才算已建档，世界书/角色卡/正文的设定只是建档依据。\n   - 建档写法：{\"name\":\"角色名\",\"field\":\"new\",\"fields\":{\"sex\":\"1girl\",\"hair\":\"long black hair\",\"eyes\":\"blue eyes\"},\"position\":\"P2\",\"reason\":\"首次出场建档\"}；position 只作记录，建档在本楼全程有效。\n   - 建档字段只放长期不变的身体特征：sex/hair/eyes/skin/body/extra/outfit/fandom；hair 至少含发色和长度/发型，eyes 必须含瞳色；outfit 只放固定不换的招牌着装；动作、姿势、场景、临时状态（standing、sitting、湿身、伤势等）一律不写进任何字段。\n   - 同人角色 fields 必须带 fandom（英文 Danbooru 身份 tag，格式 character name (copyright name)）；原创角色不写 fandom；无法可靠确定作品时按原创处理。\n   - 永久外貌变化必须报 changes：{\"name\":\"角色名\",\"field\":\"hair\",\"value\":\"short red hair\",\"position\":\"P4\",\"reason\":\"在此处染发并剪短\"}；field 只能是 sex/hair/eyes/skin/body/extra/outfit/fandom。\n   - 带 [locked] 标记的角色是全局锁定档案，不得为其报告任何 changes。\n   - 假发、美瞳、湿身/污渍、临时发型、包扎、光照变色、姿势等临时状态不写 changes，但连续场景中仍须保持，直到正文明确解除或发生时间/场景跳跃。\n   - 即使本页没有值得画的画面，也要完成建档与 changes 检查；没有变化时省略 changes 或写 []。\n* 台词与气泡：台词、旁白、拟声只进 texts；positive 和 description 里不写 Text:、不写气泡类型、不写气泡位置、不写台词。整页旁白放 page.texts，格内旁白放该格 texts；同格同人多句用多个 texts，speaker 相同，按阅读顺序；一句一个对象。\n* kind 只能是 speech / thought / narration / sfx；side 只能是 left / right / center；layout 只能是 vertical / horizontal。"
     },
     {
       "id": "colorMode",
@@ -236,7 +227,7 @@
     {
       "id": "custom_entry_1796919395035",
       "name": "阅读顺序从左到右",
-      "enabled": true,
+      "enabled": false,
       "role": "system",
       "kind": "text",
       "builtin": false,
@@ -264,19 +255,82 @@
         {
           "id": "adaptive",
           "label": "自适应横排",
-          "content": "# 气泡风格：自适应横排气泡\n- 语言与译文：画面中所有对白、心声、旁白与拟音统一使用简体中文横排渲染（`horizontal text`）。原文为外语时译为自然流畅的中文；原文同时包含外语原文与中文译文时，仅提取保留中文译文。\n- 气泡形态：依台词情绪与标点自动匹配气泡样式——常规对话用圆角气泡（`speech bubble`），喊叫或爆发用锯齿气泡（`spiky speech bubble`），心声独白用云朵气泡或无框散文（`thought bubble`），旁白用矩形方框（`narration box`），拟音用漫画艺术字（`sound effects, sfx`）。\n- 落格与唯一归属：在 `characters[].positive`（或环境描述）中写明气泡形态、方位与阅读次序，对应中文纯文本统一置于末尾 `Text:` 之后。全篇每句台词与旁白均遵循唯一归属，仅落入最具表现力的单一画格与单一槽位（在 `page.non_character`、`panels[].non_character` 与 `characters[].positive` 中择一承载）；同一瞬间拆出全景格与特写格联动时，台词归属最贴切的一格，其余画格专注纯视觉演出。同一画格内同一角色有多句对白时，合并于单个角色槽位内，在末尾 `Text:` 后以空行自然分段。"
+          "content": "# 气泡风格：自适应横排气泡\n- 语言与译文：画面中所有对白、心声、旁白与拟音统一使用简体中文横排（layout: horizontal）。原文为外语时译为自然流畅的中文；原文同时包含外语原文与中文译文时，仅提取保留中文译文。\n- 气泡形态：依台词情绪与标点自动匹配气泡样式——常规对话用圆角气泡（speech bubble），喊叫或爆发用锯齿气泡（spiky speech bubble），心声独白用云朵气泡或无框散文（thought bubble），旁白用矩形方框（narration box），拟音用漫画艺术字（sound effects, sfx）。形态词写进 panels[].description 的视觉部分；kind 只填 speech / thought / narration / sfx。\n- 落格与唯一归属：每句台词与旁白只落入一个格子的一个 texts；同一瞬间拆全景格与特写格联动时，台词归最贴切的一格，其余画格专注纯视觉演出；同格同一角色多句对白用多个 texts，speaker 相同，按阅读顺序排列，一句一个对象。\n- 写法：texts 对象为 { \"text\": \"原句\", \"kind\": \"speech\", \"speaker\": \"C1\", \"side\": \"right\", \"layout\": \"horizontal\" }；positive 和 description 里不写 Text:、不写气泡类型、不写方位、不写台词。\n- 原句：只放原句；不加 Text:，不外包引号括号，不追加视觉标签。"
         },
         {
           "id": "none",
           "label": "纯画面无对白",
-          "content": "# 气泡风格：纯画面无对白\n- 默剧叙事：全页保持纯粹的无字视觉叙事，完全通过分镜构图、光影层次、微表情与肢体互动推进剧情。\n- 渲染规范：`page.base` 写入 `silent comic, no text`，各画格与角色槽位均保持纯视觉标签，省略所有气泡描写与 `Text:` 字段。\n"
+          "content": "# 气泡风格：纯画面无对白\n- 默剧叙事：全页保持纯粹的无字视觉叙事，完全通过分镜构图、光影层次、微表情与肢体互动推进剧情。\n- 渲染规范：page.base 写入 silent comic, no text；各画格与角色槽位保持纯视觉标签，省略所有气泡描写与 texts。"
         },
         {
           "id": "var_1796908446413",
           "label": "仅语气词",
-          "content": "# 气泡风格：仅留拟音\n- 文字取舍：全页省略人物对话气泡、心声框与旁白框，仅在动作爆发、碰撞或强氛围节点保留简短有力的中文拟音字（SFX），让画面主体完整通透。\n- 渲染规范：`page.base` 写入 `no speech bubbles, sound effects, sfx`；需要拟音的画格在对应描述中写明拟音位置与张力，并将中文拟音词置于末尾 `Text:` 之后（原文为外语拟音时译为对应中文拟音）。\n"
+          "content": "# 气泡风格：仅留拟音\n- 文字取舍：全页省略人物对话气泡、心声框与旁白框，仅在动作爆发、碰撞或强氛围节点保留简短有力的中文拟音字（SFX），让画面主体完整通透。\n- 渲染规范：page.base 写入 no speech bubbles, sound effects, sfx；需要拟音的画格在 texts 写 { \"text\": \"砰！\", \"kind\": \"sfx\", \"side\": \"center\", \"layout\": \"horizontal\" }，不写 speaker。"
         }
       ]
+    },
+    {
+      "id": "boardRelay",
+      "name": "版式示范：局部接力",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【局部接力｜适合：登场、逼近、悬念、重逢】\n画法：四条横贯整页的长条格从上往下排，全页不出现全身，只拍局部：走路的腿 → 落地的鞋 → 垂下的手 → 最后一格才露出眼睛。用一个跨格的物件（落叶、头发、水、视线）把四格串起来。"
+    },
+    {
+      "id": "boardWindows",
+      "name": "版式示范：窗格叠全身",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【窗格叠全身｜适合：唯美、抒情、角色登场、心境变化】\n画法：整页白底，一个全身人物斜着飘在整页中间做底图；上面一排开三个竖长小窗格，放脸部特写和一串连续小动作；右下角再开一个竖长格放另一个视角。头发、衣摆、花瓣从人物身上流出去，盖过窗格的边。"
+    },
+    {
+      "id": "boardBlackflow",
+      "name": "版式示范：黑页流体",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【黑页流体｜适合：孤独、失去、离开、时间流逝】\n画法：整页涂黑。上面两条宽格画远景：很小的人坐在水边，第二格只剩倒影；倒影像液体一样从第二格底边溢出来，顺着黑色一路往下流，滴进最下面一条横格里的特写。中间一大片只有黑和流下来的白。"
+    },
+    {
+      "id": "boardStagger",
+      "name": "版式示范：错位长条",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【错位长条加纹样｜适合：古风、宫廷、群像、命运感】\n画法：五条宽窄不一的横条左右错开排，交替放人物半身、眼部特写、衣饰细节、另一个人的眼睛，两个人的眼睛隔着几格对望。整页底下铺满一种纹样（花藤、星星、水纹），从格子后面伸出来压过格线。"
+    },
+    {
+      "id": "boardCollage",
+      "name": "版式示范：心理拼贴",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【心理拼贴｜适合：崩溃、梦、闪回、内心独白、不安】\n画法：中间一张占半页的大脸（流泪、空洞的眼睛、头发像燃烧的线），周围散落五六个大小不一的小方框放象征物（蜡烛、照片、手势、星空），再加几条黑色横条，像贴满东西的剪贴本，只用一点点红色。"
+    },
+    {
+      "id": "boardBurst",
+      "name": "版式示范：小格铺垫",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【小格铺垫大格爆发｜适合：心动、发现、顿悟、情绪涌上来】\n画法：上半页两个并排小格：一格交代动作，一格是发现的东西的特写；下半页一个超大格画情绪本身，把心动画成冒泡、星星、发光的心之类的象征物，人物只露一半，旁白放大格右下角的方框里，再配一两个拟声。"
+    },
+    {
+      "id": "boardBreakout",
+      "name": "版式示范：出格",
+      "enabled": false,
+      "role": "system",
+      "kind": "text",
+      "builtin": true,
+      "content": "【出格｜适合：对峙、擦肩、告白前一刻、关系转折、动作戏】\n画法：一条竖线把页面切开：左边格子里是一个人的侧脸，右边的人一半在格里、一半走出格子站在留白上，两人的手隔着格线快碰到；两人之间的空白放竖排对白。动作戏就用重叠的斜格、速度线、大号拟声字，人物越过格线冲向读者。"
     },
     {
       "id": "outputSyntax",
@@ -285,7 +339,7 @@
       "role": "system",
       "kind": "text",
       "builtin": true,
-      "content": "# 语法：输出协议\n每页 `<image>...</image>` 内仅输出合法 JSON，`format` 固定为 `nai5-comic`，采用按格嵌套结构：\n{\n  \"format\": \"nai5-comic\",\n  \"changes\": [\n    \"可选：本轮角色首次建档或永久外貌变化对象数组（无变化时省略或写 []），结构遵循角色规则\"\n  ],\n  \"page\": {\n    \"base\": \"分级标签（SFW/NSFW）、整页去重人数词、色彩与留白标签、页面形态（comic, multiple panels / splash page / two-page spread, 見開きページ）、画格数量、布局定位（如核心主格、底部通栏等）与全局光影\",\n    \"non_character\": \"可选：整页环境、跨格旁白说明框（narration box, horizontal text）、画外对白及位置；需上画的中文文本置于末尾 Text:\",\n    \"position\": \"可选：对应目标正文段落 P编号（如 P2）\"\n  },\n  \"panels\": [\n    {\n      \"id\": \"P1\",\n      \"description\": \"本格构图机位、在页面的位置与相对大小、环境及非人物视觉演出\",\n      \"non_character\": \"可选：本格非人物文字（sound effects, sfx, no speech bubbles 或 narration box, horizontal text）与末尾 Text:\",\n      \"characters\": [\n        {\n          \"character_id\": \"C1\",\n          \"name\": \"角色原名（与外貌库或正文逐字一致）\",\n          \"positive\": \"无数字主体词（girl/boy/other）、镜头内可见的完整外貌与衣着、单格定格动作与表情视线、气泡形态方位及横排声明（horizontal text）；台词原文置于末尾 Text:\",\n          \"negative\": \"本页其他人物中适用且互斥的特征，以及有依据的本人误画排除词（无适用项留空字符串）\"\n        }\n      ]\n    }\n  ]\n}\n- `page.base` 统筹全局：统一承载整页去重人数词（如 `2girls, 1boy 1girl`，单格页同样只写在此处）、分级、色彩、留白、页面形态及画格整体排布。\n- 画格编号与编排：`panels` 数组按剧情推进顺序依次递增（`P1, P2...`）。每格均提供 `characters` 数组，无可见人物时写 `[]`。\n- 角色双锚点：每个人物槽位同时写明 `character_id`（同页同一角色保持同一编号，如 `C1`）与 `name`（与外貌库或正文原名逐字一致），兼顾解析兼容与跨格防串人。\n- `Text:` 落格契约：气泡类型、朝向方位、阅读次序与横排声明（`horizontal text`）均写在 `Text:` 之前的视觉部分；需渲染的中文纯文本紧跟末尾 `Text:` 之后（省略外层引号与括号），`Text:` 之后仅保留画面纯文本；同格同一角色多句对白合并在单个角色槽位内，多句文本在末尾同一个 `Text:` 后以空行分隔；无文字槽位省略 `Text:`。\n- 标签语言与微权重：视觉部分优先使用标准英文 Danbooru 标签，空间关系或复杂演出可辅以简短英文或日文短语。需要突出关键焦点或柔和调节元素存在感时，克制使用 NAI 权重语法（`1.15::tag::` 适度强化、`0.6::tag::` 适度弱化、`-1::tag::` 柔和排除）。\n"
+      "content": "# 语法：输出协议\n每页 `<image>...</image>` 内仅输出合法 JSON，`format` 固定为 `nai5-comic`，`version` 固定为 `1`：\n{\n  \"format\": \"nai5-comic\",\n  \"version\": 1,\n  \"changes\": [\n    \"可选：本轮角色首次建档或永久外貌变化对象数组（无变化时省略或写 []），结构遵循角色规则\"\n  ],\n  \"page\": {\n    \"base\": \"分级（SFW/NSFW）、整页去重人数词、色彩与留白标签、页面形态（comic, multiple panels / splash page / two-page spread, 見開きページ）、画格数量、布局定位与全局光影；不写台词\",\n    \"non_character\": \"可选：整页环境与非人物视觉说明；不写台词\",\n    \"texts\": [\n      { \"text\": \"整页旁白或跨格说明框的原句\", \"kind\": \"narration\", \"side\": \"left\", \"layout\": \"horizontal\" }\n    ],\n    \"position\": \"可选：对应目标正文段落 P编号（如 P2）\"\n  },\n  \"characters\": [\n    {\n      \"id\": \"C1\",\n      \"name\": \"角色原名（与外貌库或正文逐字一致）\",\n      \"ref\": \"简短英文称呼，如 the catboy；panels[].description 用它指人\",\n      \"positive\": \"无数字主体词（girl/boy/other）、镜头内可见的完整外貌与衣着、基础服装、固定配饰；不写台词、不写气泡\",\n      \"negative\": \"本页其他人物中适用且互斥的特征，以及有依据的本人误画排除词（无适用项填空字符串）\"\n    }\n  ],\n  \"panels\": [\n    {\n      \"id\": \"P1\",\n      \"box\": \"top left\",\n      \"description\": \"本格构图机位、在页面的位置与相对大小、环境、人物动作表情与服装变化；用 ref 指人；不写台词\",\n      \"cast\": [\"C1\"],\n      \"texts\": [\n        { \"text\": \"原句\", \"kind\": \"speech\", \"speaker\": \"C1\", \"side\": \"right\", \"layout\": \"horizontal\" }\n      ]\n    }\n  ]\n}\n\n- characters 是整页角色表，一人一条，最多 6 条；id 全页唯一；同一角色跨页保持同一个 id 和 ref。\n- panels[].cast 只写这一格看得见的人物 id；不要重复写完整外貌。\n- panels[].box 只能从这些词里选：top left / top right / top half / middle / bottom half / bottom left / bottom right / center / left half / right half / full page / background / inset top left / inset top right / inset bottom left / inset bottom right / strip 1 of 4 / strip 2 of 4 / strip 3 of 4 / strip 4 of 4。\n- description 不写 Text:；台词、旁白、拟声全部进 texts。\n- texts 按阅读顺序；一句一个对象；kind 只能是 speech / thought / narration / sfx；speaker 必须是 characters 里的 id（旁白和拟声可省）；side 只能是 left / right / center；layout 只能是 vertical / horizontal。\n- 单条 text 建议不超过 18 个中文字；长句按呼吸停顿拆成多个 text。\n- page.base 的布局必须和 panels[].box 对得上；不要写和 box 矛盾的布局。\n- characters[].positive 里不写 Text:、不写气泡位置、不写台词；气泡类型、左右、说话人只放 texts。\n- 视觉部分优先使用标准英文 Danbooru 标签，空间关系或复杂演出可辅以简短英文或日文短语。\n\n- box 只是阅读器叠字用的粗定位，不是画面限制；允许人物/物件出格、破框、斜切、重叠、跨页、全出血。box 选最接近的粗位置（full page / center / middle）即可，不要为了 box 把画面切成规整网格。"
     },
     {
       "id": "thinking",
@@ -294,7 +348,7 @@
       "role": "system",
       "kind": "text",
       "builtin": true,
-      "content": "\n# 页面规划与思维链\n{{page_count_rule}}\n输出流程：回复开头先输出一份完整的 `<thinking>` 统筹全篇，随后按页码逐页输出 `<comic_plan>` 与 `<image>` 配对。每页 `<comic_plan>` 闭合后紧接着输出该页合法的 `<image>` JSON，完成当前页再推进至下一页。\n<thinking>\n- 角色DNA:\n  - C1（姓名）:\n    - 类型与建档: [原创 / 同人(原作tag)｜本轮需写入 changes 的首次建档或永久变更，无则填沿用外貌库]\n    - 身份与外貌DNA: [同人先写可靠角色tag；原创写主体词、年龄段；稳定可见的发型发色、瞳色、体态与固定配饰]\n    - 穿搭DNA: [开场完整服装款式、材质与配饰；脱卸或变装须对应正文依据]\n    - 差异化特征: [同页其他人物的互斥可见特征，供逐槽 negative 精准防串位]\n  - C2（姓名）: [按同一格式依次列出本轮出场核心角色]\n- 戏剧节拍: [提炼目标正文的起承转合、情绪高潮与核心看点，确立每页主格演出重心]\n- 状态与物理追踪:\n  - [角色编号｜生效P段落｜衣物脱卸、战损、持物或站位变化；无变化填维持开场状态]\n- 场景与视觉基调:\n  - 地点与时间｜关键地标｜主光源方向与色调｜当前生效的色彩、分级、分镜、留白与气泡模式\n- 逐页剧情分配:\n  - 目标正文范围: [如 P1~P4]｜规划总页数: [遵循页数规则]\n  - Page 1: [对应P段落｜场景｜核心事件与主格构思]\n  - Page 2+: [每页一行，完整覆盖目标正文]\n</thinking>\n<comic_plan>\n[Page N]\n- 本页基调: [分级(SFW/NSFW)｜色彩与脱色要求｜分镜与留白风格｜气泡模式｜整页去重人数词]\n- 页面布局: [页面形态(普通分格 / splash page / 見開きページ)｜画格总数｜主格位置与占比｜辅助格排布]\n- 连续状态: [各角色左右站位、身体朝向、衣物当前边界、道具归属与左右手持物、接触承托点]\n- 逐格规划:\n  - panel 1 (P1): [对应正文段落｜画格位置与大小｜景别视角与定格瞬间｜出场角色(C1 姓名)动作视线与接触点｜气泡形态方位与横排｜需上画的纯中文台词或拟音]\n  - 后续画格: [顺次编号至末格，保持机位变化与状态连贯]\n- 页面接点: [末格定格状态、道具归属及延续至下一页的连贯条件]\n</comic_plan>\n<image>\n[严格遵循 nai5-comic 协议输出本页合法 JSON，每格保留角色完整可见外貌与双锚点]\n</image>"
+      "content": "# 页面规划与思维链\n{{page_count_rule}}\n输出流程：回复开头先输出一份完整的 `<thinking>` 统筹全篇，随后按页码逐页输出 `<comic_plan>` 与 `<image>` 配对。每页 `<comic_plan>` 闭合后紧接着输出该页合法的 `<image>` JSON，完成当前页再推进至下一页。\n<thinking>\n- 角色DNA:\n  - C1（姓名）:\n    - ref: [简短英文称呼，如 the catboy；panels[].description 用它指人]\n    - 类型与建档: [原创 / 同人(原作tag)｜本轮需写入 changes 的首次建档或永久变更，无则填沿用外貌库]\n    - 身份与外貌DNA: [同人先写可靠角色tag；原创写主体词、年龄段；稳定可见的发型发色、瞳色、体态与固定配饰]\n    - 穿搭DNA: [开场完整服装款式、材质与配饰；脱卸或变装须对应正文依据]\n    - 差异化特征: [同页其他人物的互斥可见特征，供逐槽 negative 精准防串位]\n  - C2（姓名）: [按同一格式依次列出本轮出场核心角色]\n  - 以上角色只写一次；后续格只写 ref 和本格状态，不重复完整外貌。\n- 戏剧节拍: [提炼目标正文的起承转合、情绪高潮与核心看点，确立每页主格演出重心]\n- 状态与物理追踪:\n  - [角色编号｜生效P段落｜衣物脱卸、战损、持物或站位变化；无变化填维持开场状态]\n- 场景与视觉基调:\n  - 地点与时间｜关键地标｜主光源方向与色调｜当前生效的色彩、分级、分镜、留白与气泡模式\n- 逐页剧情分配:\n  - 目标正文范围: [如 P1~P4]｜规划总页数: [遵循页数规则]\n  - Page 1: [对应P段落｜场景｜核心事件与主格构思]\n  - Page 2+: [每页一行，完整覆盖目标正文]\n</thinking>\n<comic_plan>\n[Page N]\n- 本页基调: [分级(SFW/NSFW)｜色彩与脱色要求｜分镜与留白风格｜气泡模式｜整页去重人数词]\n- 页面布局: [页面形态(普通分格 / splash page / 見開きページ)｜画格总数｜每格 box｜主格位置与占比｜辅助格排布]\n- 整页旁白: [page.texts；没有就空]\n- 角色表: [C1｜ref: 简短英文称呼｜完整外貌/服装/配饰只写一次；后续格用 ref 指人]\n- 连续状态: [各角色左右站位、身体朝向、衣物当前边界、道具归属与左右手持物、接触承托点]\n- 逐格规划:\n  - panel 1 (P1)｜box: top left｜cast: C1｜description: [景别视角与定格瞬间｜动作视线与接触点｜场景]｜texts: [speech|C1|right|horizontal] 原句\n  - 后续画格: [顺次编号至末格，每格都有 box / cast / description / texts]\n- 页面接点: [末格定格状态、道具归属及延续至下一页的连贯条件]\n</comic_plan>\n<image>\n[严格遵循 nai5-comic v1 输出本页合法 JSON；characters 在顶层，panels 只写 box / description / cast / texts]\n</image>\n- 版式自由：box 只是粗定位；允许出格、破框、斜切、重叠、跨页、splash；不要为了 box 牺牲分镜冲击力。"
     },
     {
       "id": "outputCheck",
@@ -303,7 +357,7 @@
       "role": "system",
       "kind": "text",
       "builtin": true,
-      "content": "\n# 输出检查\n输出前逐项核对，确保整轮脚本完整准确：\n1. 结构闭环：整轮回复开头输出一份 `<thinking>`，随后按页码将 `<comic_plan>` 与 `<image>` 逐一配对并完整闭合。\n2. 协议合规：每个 `<image>` 内仅输出合法 JSON，`format` 固定为 `nai5-comic`，键名完整，角色槽位同时包含 `character_id` 与逐字一致的 `name`。\n3. 分镜与布局：`panels` 依次递增编排；画格布局契合当前分镜风格与留白风格，常规模式下突出主格重心与错落节奏。\n4. 人数与定格：`page.base` 写入整页去重人数词；同格内每位角色至多保留一个槽位，且只定格单一瞬间的姿态（姿态转换均已拆格或截取单瞬）；`characters[].positive` 写清无数字主体词（`girl`/`boy`/`other`）、镜内可见外貌与标准表情视线，并以 `negative` 隔离同页其他角色的互斥特征。\n5. 文字与原句归属：严格契合当前气泡模式；精选必要对白入画，逐字保留正文中文原句与标点（双语原文完整保留中文译文原句），统一简体中文横排；`Text:` 之后仅保留画面纯文本，全篇每句台词仅落入单一画格的单一槽位，同格同人多句合并在单个角色槽位并以空行分段。\n6. 色彩与分级：完整落实当前色彩模式（黑白或点色模式下将 `page` 与 `panels` 中的非焦点色词转为明暗灰阶，`changes` 保留原始色词）与分级标定（SFW/NSFW）的画面细节。\n"
+      "content": "# 输出检查\n输出前逐项核对，确保整轮脚本完整准确：\n1. 结构闭环：整轮回复开头输出一份 `<thinking>`，随后按页码将 `<comic_plan>` 与 `<image>` 逐一配对并完整闭合。\n2. 协议合规：每个 `<image>` 内仅输出合法 JSON，format 固定为 `nai5-comic`，version 固定为 `1`；characters 在顶层，panels 只写 box / description / cast / texts。\n3. 分镜与布局：panels 依次递增编排；画格布局契合当前分镜风格与留白风格，常规模式下突出主格重心与错落节奏；box 只是叠字定位，允许出格、破框、斜切、重叠、跨页、全出血，page.base 与 box 大致一致即可。\n4. 人数与定格：page.base 写入整页去重人数词；characters 一人一条、最多 6 条、id 全页唯一；panels[].cast 引用的 id 都存在；同格内每位角色至多保留一个槽位，且只定格单一瞬间的姿态；characters[].positive 写清无数字主体词、镜内可见外貌与标准表情视线，并以 negative 隔离同页其他角色的互斥特征。\n5. 文字与归属：台词、旁白、拟声只存在于 texts；positive 和 description 里没有 Text:；每条 text 只放原句；speaker 必须在 characters 里；kind / side / layout 合法；每句台词只落入一个格子的一个 texts。\n6. 色彩与分级：完整落实当前色彩模式（黑白或点色模式下将 page 与 panels 中的非焦点色词转为明暗灰阶，changes 保留原始色词）与分级标定（SFW/NSFW）的画面细节。\n7. 版式自由：box 只是阅读器的叠字定位，不是分镜限制；允许出格、破框、斜切、重叠、跨页、全出血；不要为了 box 把画面切成规整网格。"
     },
     {
       "id": "prefill",

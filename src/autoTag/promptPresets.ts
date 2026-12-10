@@ -9,10 +9,10 @@ import {
   DEFAULT_NAI_SINGLE_CONTRACT,
   DEFAULT_COMFY_SINGLE_CONTRACT,
 } from './promptDefaults';
-import DEFAULT_COMIC_PRESET_JSON from './comicPreset.json';
+import COMIC_PRESET_A_JSON from './comicPresetA.json';
+import COMIC_PRESET_B_JSON from './comicPresetB.json';
 
 export * from './promptDefaults';
-export * from './comicBoards';
 
 export type PromptEntryKind = 'text' | 'marker' | 'variant';
 
@@ -161,14 +161,27 @@ export const BUILTIN_NAI_SINGLE_PRESET: PromptPreset = {
   ],
 };
 
+const COMIC_PRESET_A = COMIC_PRESET_A_JSON as unknown as PromptPreset;
+const COMIC_PRESET_B = COMIC_PRESET_B_JSON as unknown as PromptPreset;
+
 export const BUILTIN_NAI_COMIC_PRESET: PromptPreset = {
-  ...(DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset),
+  ...COMIC_PRESET_A,
   id: 'builtin_nai_comic',
-  name: '漫画-本子',
+  name: '默认预设A',
   backend: 'nai',
   mode: 'comic',
   builtin: true,
-  entries: (DEFAULT_COMIC_PRESET_JSON as unknown as PromptPreset).entries,
+  entries: COMIC_PRESET_A.entries,
+};
+
+export const BUILTIN_NAI_COMIC_B_PRESET: PromptPreset = {
+  ...COMIC_PRESET_B,
+  id: 'builtin_nai_comic_b',
+  name: '默认预设B',
+  backend: 'nai',
+  mode: 'comic',
+  builtin: true,
+  entries: COMIC_PRESET_B.entries,
 };
 
 export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
@@ -274,6 +287,7 @@ export const BUILTIN_COMFY_SINGLE_PRESET: PromptPreset = {
 export const BUILTIN_PROMPT_PRESETS: readonly PromptPreset[] = [
   BUILTIN_NAI_SINGLE_PRESET,
   BUILTIN_NAI_COMIC_PRESET,
+  BUILTIN_NAI_COMIC_B_PRESET,
   BUILTIN_COMFY_SINGLE_PRESET,
 ];
 
