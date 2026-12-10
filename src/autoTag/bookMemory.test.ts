@@ -84,6 +84,49 @@ describe('book memory', () => {
     expect(memory!.text).toContain('主角:性别:男；外貌:金发；着装:铠甲');
   });
 
+  it('prints the protagonist name in the reference block when one is resolvable', () => {
+    // 不带名字的「主角:性别:…」看起来像名字被吞了；有名字就必须写进来，
+    // 模型要靠它给 characters[].name 对齐，主角也要能被角色库锚定。
+    mockApi({
+      apiVersion: 1,
+      getContextAtFloor: () => ({
+        revision: 2,
+        floor: 1,
+        floorData: { memory: { valid: false } },
+        snapshotBefore: {
+          revision: 2,
+          protagonist: { gender: '女', appearance: '黑色长发' },
+          npcs: [],
+        },
+      }),
+    });
+
+    const memory = readBookMemory(1, '', '小雪');
+    expect(memory!.text).toContain('主角(小雪):性别:女；外貌:黑色长发');
+    expect(memory!.roles[0]).toMatchObject({ name: '小雪', isProtagonist: true });
+  });
+
+  it('falls back to 「主角」 when the given name is blank', () => {
+    mockApi({
+      apiVersion: 1,
+      getContextAtFloor: () => ({
+        revision: 3,
+        floor: 1,
+        floorData: { memory: { valid: false } },
+        snapshotBefore: {
+          revision: 3,
+          protagonist: { gender: '男', appearance: '金发' },
+          npcs: [],
+        },
+      }),
+    });
+
+    // 宿主 name1 为空时调用方会传空串：这一行不能退化成「主角()」
+    const memory = readBookMemory(1, '', '');
+    expect(memory!.text).toContain('主角:性别:男；外貌:金发');
+    expect(memory!.roles[0].name).toBe('主角');
+  });
+
   it('falls back to getFloor/getSnapshot on older public API', () => {
     mockApi({
       apiVersion: 1,

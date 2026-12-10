@@ -131,7 +131,7 @@ describe('auto tag prompt', () => {
     expect(joined).not.toContain('{{char}}');
   });
 
-  it('keeps macros verbatim when the host has no substituteParams', async () => {
+  it('resolves the protagonist name without a host macro engine, leaving other macros alone', async () => {
     const ctx = context();
     ctx.chat[1].mes = '{{user}} 看向 {{char}}';
     const options: AutoTagSettings = {
@@ -146,8 +146,36 @@ describe('auto tag prompt', () => {
     const messages = await buildAutoTagMessages(ctx, 1, options, null);
     const joined = messages.map(message => message.content).join('\n');
 
-    expect(joined).toContain('称呼 {{user}} 为「你」');
-    expect(joined).toContain('{{user}} 看向 {{char}}');
+    // 主角名走本地解析链，不需要宿主；其它宏没有宿主就保持原样，不瞎猜
+    expect(messages[0].content).toContain('称呼 User 为「你」');
+    expect(joined).toContain('User 看向 {{char}}');
+    expect(joined).not.toContain('{{user}}');
+  });
+
+  it('substitutes the resolved protagonist name when the host expands {{user}} to empty', async () => {
+    // 实测环境:宿主 name1 为空 → substituteParams('{{user}}') 返回空串,
+    // 提示词里就凭空少一个主角。这里要能退到聊天里用户楼的名字。
+    const ctx = context();
+    ctx.name1 = '';
+    ctx.chat[0].name = '阿黛尔';
+    ctx.substituteParams = (text: string) =>
+      text.replaceAll('{{user}}', '').replaceAll('{{char}}', '小雪');
+    ctx.chat[1].mes = '{{user}} 看向 {{char}}';
+    const options: AutoTagSettings = {
+      enabled: true,
+      contextMessages: 2,
+      minImages: 0,
+      maxImages: 1,
+      retryCount: 1,
+      autoGenerate: true,
+      prompts: prompts({ jailbreak: '称呼 {{user}} 为「你」' }),
+    };
+    const messages = await buildAutoTagMessages(ctx, 1, options, null);
+    const joined = messages.map(message => message.content).join('\n');
+
+    expect(messages[0].content).toContain('称呼 阿黛尔 为「你」');
+    expect(joined).toContain('阿黛尔 看向 小雪');
+    expect(joined).not.toContain('{{user}}');
   });
 
   it('keeps the original block when macro expansion would empty it', async () => {
@@ -167,7 +195,8 @@ describe('auto tag prompt', () => {
     const messages = await buildAutoTagMessages(ctx, 1, options, null);
 
     expect(messages.every(message => message.content.trim().length > 0)).toBe(true);
-    expect(messages.map(message => message.content).join('\n')).toContain('{{user}} 看向 {{char}}');
+    // 主角名已经先按本地解析链替换过，不会被宿主的空展开吃掉
+    expect(messages.map(message => message.content).join('\n')).toContain('User 看向 {{char}}');
   });
 
   it('turns a positive minimum into a strict image-count range', async () => {    const options: AutoTagSettings = {

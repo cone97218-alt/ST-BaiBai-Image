@@ -221,3 +221,44 @@ export function getContext(): STContext | null {
     return null;
   }
 }
+
+/** 解析不出名字时的兜底显示名。 */
+export const FALLBACK_USER_NAME = '主角';
+
+/**
+ * 主角(user 一方)的名字:宏优先 → 上下文 name1 → 聊天里最后一条用户楼的名字 → 「主角」。
+ *
+ * **为什么不能只用 name1**:某些客户端/设置下 `name1` 是空串(没选中人设、或人设名为空),
+ * 空串会一路捅到三处,而且症状各不相同:
+ *   1. `{{user}}` 经 `substituteParams` 展开成空——提示词里凭空少了一个人;
+ *   2. 柏宝书参考块里主角那行只剩「主角:性别:…」,看起来像名字被吞了;
+ *   3. 角色库按名字匹配主角时,键是空串,「按柏宝书生成」永远匹配不到主角。
+ * 所以全插件只从这里拿主角名,不再直接读 `context.name1`。
+ *
+ * 聊天里用户楼的 `message.name` 是发送那一刻用的名字,前两级都空时它最可信。
+ */
+export function resolveUserName(context: STContext | null | undefined): string {
+  if (!context) return FALLBACK_USER_NAME;
+  // ① 宿主宏:与酒馆界面显示的口径一致
+  if (typeof context.substituteParams === 'function') {
+    try {
+      const macro = context.substituteParams('{{user}}');
+      // 宿主不认识这个宏时会原样返回 {{user}},那不是名字
+      if (typeof macro === 'string' && !macro.includes('{{') && macro.trim()) return macro.trim();
+    } catch {
+      /* 退化到下一级 */
+    }
+  }
+  // ② 上下文里的 name1
+  const direct = typeof context.name1 === 'string' ? context.name1.trim() : '';
+  if (direct) return direct;
+  // ③ 聊天里最后一条用户楼的名字
+  const chat = Array.isArray(context.chat) ? context.chat : [];
+  for (let i = chat.length - 1; i >= 0; i -= 1) {
+    const message = chat[i];
+    if (message?.is_user && typeof message.name === 'string' && message.name.trim()) {
+      return message.name.trim();
+    }
+  }
+  return FALLBACK_USER_NAME;
+}

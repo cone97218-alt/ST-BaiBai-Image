@@ -17,7 +17,7 @@ import {
   fetchWorldInfo,
 } from '@/autoTag/context';
 import type { BookMemoryContext } from '@/autoTag/bookMemory';
-import { isAiStoryMessage, isStoryMessage, type STContext } from '@/st/context';
+import { isAiStoryMessage, isStoryMessage, resolveUserName, type STContext } from '@/st/context';
 import type { AutoTagSettings } from '@/state/settings';
 import {
   activeComfyPreset,
@@ -144,7 +144,7 @@ function recentFloors(context: STContext, targetFloor: number, count: number): n
 function roleLabel(context: STContext, floor: number): string {
   const message = context.chat[floor];
   // 名字可能是空白串:直接拼会得到「user（ ）」这种看起来像空角色的标签。
-  if (message.is_user) return `user（${(message.name || context.name1 || 'User').trim() || 'User'}）`;
+  if (message.is_user) return `user（${(message.name || '').trim() || resolveUserName(context)}）`;
   return `assistant（${(message.name || context.name2 || 'Assistant').trim() || 'Assistant'}）`;
 }
 
@@ -190,8 +190,10 @@ export async function buildAutoTagMessages(
   // 世界书/角色卡/人设:与柏宝书摘要副 API 同口径(有则带,取不到降级为空,不影响主流程)。
   // 世界书扫描文本 = 目标楼 + 携带的上下文楼(关键词激活与主对话一致)。
   const scanFloors = recentFloors(context, targetFloor, options.contextMessages);
+  // 主角名走统一解析:name1 可能是空串,空名会让世界书里按名字写的关键词扫不中。
+  const userName = resolveUserName(context);
   const [worldInfo, charCard, persona] = await Promise.all([
-    fetchWorldInfo(context.chat, scanFloors, context.name1, context.name2),
+    fetchWorldInfo(context.chat, scanFloors, userName, context.name2),
     Promise.resolve(fetchCharCard(context)),
     Promise.resolve(fetchUserPersona(context)),
   ]);
@@ -447,25 +449,36 @@ export async function buildAutoTagMessages(
    * 于是预设条目、画卷的「本作临时设定」、角色卡与正文里写的 {{user}}/{{char}}/{{persona}}
    * 会被原样发给模型——主对话里同样一句话是展开过的,这里不展开就是两边口径不一致。
    * 拿不到 substituteParams(旧版/宿主异常)时保持原文,绝不自行猜测用户名。
+   *
+   * 主角名先自己替换一遍再交给宿主:宿主的 {{user}} 是拿 name1 展开的,而 name1 可能为空
+   * (见 resolveUserName 的注释),那时展开结果就是空——提示词里凭空少一个人,而且无从察觉。
+   * 自己替换的值可能比宿主更准(会退到聊天里用户楼的名字),宿主随后再展 {{char}} 等其它宏。
    */
   const substitute = typeof context.substituteParams === 'function' ? context.substituteParams : null;
-  if (substitute) {
-    for (const message of messages) {
-      const before = message.content;
-      if (!before.includes('{{')) continue;
-      try {
-        const expanded = substitute(before);
-        // 展宏把整段吃掉时保留原文:发一条空消息既浪费一次请求位,
-        // 也让「到底哪段空了」彻底失去线索(历史里只会看到一个空的 user 块)。
-        if (typeof expanded === 'string' && expanded.trim()) {
-          message.content = expanded;
-        } else {
-          console.warn('[柏宝绘] 展宏后这一段变空,保留原文:', before.slice(0, 80));
-        }
-      } catch (e) {
-        // 展宏失败只影响这一段,保留原文比整轮报废好
-        console.log('[柏宝绘] 提示词展宏失败(保留原文):', e);
+  const userPattern = /\{\{\s*user\s*\}\}/gi;
+  const replaceUserName = (text: string): string => (userName ? text.replace(userPattern, userName) : text);
+  for (const message of messages) {
+    if (!message.content.includes('{{')) continue;
+    const before = message.content;
+    const seeded = replaceUserName(before);
+    if (!substitute) {
+      message.content = seeded;
+      continue;
+    }
+    try {
+      const expanded = substitute(seeded);
+      // 展宏把整段吃掉时保留原文:发一条空消息既浪费一次请求位,
+      // 也让「到底哪段空了」彻底失去线索(历史里只会看到一个空的 user 块)。
+      if (typeof expanded === 'string' && expanded.trim()) {
+        message.content = expanded;
+      } else {
+        console.warn('[柏宝绘] 展宏后这一段变空,保留原文:', before.slice(0, 80));
+        message.content = seeded;
       }
+    } catch (e) {
+      // 展宏失败只影响这一段,保留原文比整轮报废好
+      console.log('[柏宝绘] 提示词展宏失败(保留原文):', e);
+      message.content = seeded;
     }
   }
 

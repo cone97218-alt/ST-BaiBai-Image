@@ -128,10 +128,14 @@ function formatSnapshotRoles(
   const lines: string[] = [];
   const roles: BookRole[] = [];
   const protagonist = fmtProtagonist(snapshot.protagonist);
+  // 名字为空(宿主 name1 空、调用方没给)时退「主角」:库里按名字匹配,空键永远配不上。
+  const name = oneLine(protagonistName) || '主角';
   if (protagonist) {
-    lines.push(`主角:${protagonist}`);
+    // 名字必须写进这一行:模型要靠它给 characters[].name 对齐(主角也要能被库锚定),
+    // 而不带名字的「主角:性别:…」读起来像名字被吞掉了。名字就是「主角」时不再重复。
+    lines.push(name === '主角' ? `主角:${protagonist}` : `主角(${name}):${protagonist}`);
     const p = (snapshot.protagonist ?? {}) as Record<string, unknown>;
-    roles.push({ name: protagonistName, desc: oneLine(p.appearance), isProtagonist: true });
+    roles.push({ name, desc: oneLine(p.appearance), isProtagonist: true });
   }
   const npcs = fmtNpcs(snapshot.npcs, bodyText, roles);
   if (npcs) lines.push(npcs);
