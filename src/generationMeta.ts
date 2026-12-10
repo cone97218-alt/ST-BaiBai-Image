@@ -152,5 +152,11 @@ export function formatGenerationMeta(meta: GenerationMeta): string {
   if (typeof p.shift === 'number') sampling.push(`Shift ${round(p.shift)}`);
   if (sampling.length) lines.push(`采样: ${sampling.join(' · ')}`);
 
+  // 画卷 v1：实际发给 NAI 的 base 里有逐格描述；侧写里的 prompt 只有 page.base，
+  // 不把这份贴出来，用户复制的“提示词”会看起来缺了 panel 1/2/3。
+  if (meta.positive && /\bpanel\s+\d+\s*:/.test(meta.positive)) {
+    lines.push(`实际发送的 base:\n${meta.positive}`);
+  }
+
   return lines.join('\n');
 }

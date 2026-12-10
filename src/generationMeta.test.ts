@@ -87,6 +87,15 @@ describe('formatGenerationMeta', () => {
     expect(text).toContain('euler_ancestral/normal · 30 步 · CFG 7');
   });
 
+  it('shows the compiled v1 base when it contains panel descriptions', () => {
+    const text = formatGenerationMeta(
+      meta({ positive: 'comic, 3 panels\npanel 1: a\npanel 2: b\npanel 3: c' }),
+    );
+    expect(text).toContain('实际发送的 base:');
+    expect(text).toContain('panel 1: a');
+    expect(text).toContain('panel 3: c');
+  });
+
   it('does not invent lines when there is no extra info', () => {
     const text = formatGenerationMeta(meta({ model: 'nai-diffusion-3', negative: '' }));
     expect(text).toBe('模型: nai-diffusion-3\n尺寸: 832×1216');
