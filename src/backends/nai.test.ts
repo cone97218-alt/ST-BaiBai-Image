@@ -44,6 +44,7 @@ function nai(overrides: Partial<NaiSettings> = {}): NaiSettings {
     varietyBoost: true,
     normalizeRefStrength: true,
     concurrency: 1,
+    multiKey: false,
     vibes: [],
     artistPresets: [],
     activeArtistId: '',

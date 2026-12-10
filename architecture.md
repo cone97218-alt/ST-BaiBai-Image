@@ -400,6 +400,21 @@ tag 原文被 DOMPurify 剥壳后当正文显示出来(用户直接看见一串 
   正在执行 → `POST /interrupt`(带 prompt_id)。**无脑 /interrupt 会打断正在跑的别的任务**
   ——旧实现如此,并发下必现。有单测锁定这两条路径。
 
+**多接入点并发(backends/naiKeyPool.ts,`settings.nai.multiKey`)**:单 Key 的并发压多了就是
+429,所以"更快"只剩一条路——用**不同账号的 Key** 同时发。开关打开后:
+
+- `generate.ts` 取到闸门槽位后向池子**租一条最闲的接入点**(正在飞的请求最少者优先,平手轮转),
+  拿到的 `NaiSettings` 副本已把 `url/key/activeEndpointId` 换成本次那条;`finally` 里必须还租约,
+  否则记账只涨不落、之后永远压同一条。
+- **闸门上限跟着可用 Key 数走**(`max(concurrency, 可用Key数)`),否则默认 `concurrency=1`
+  会把并行退化成串行;每次进 `generateImage` 都重算,中途加删接入点立刻生效。
+- **失败只冷却那一条 Key**:429 / 401 / 402 / 403 记 45s 冷却(对方给了 `Retry-After` 就按它的),
+  5xx 与网络抖动不冷却——换条 Key 也没用,交给原有的退避重试。冷却中的 Key 不被派活;
+  全都冷却时仍然派活(宁可试一条,也不让请求卡在这里)。
+- **画卷多页真正并行**(public/recipe.ts):只有「NAI + 开了 multiKey」才并行,并发数 = 可用
+  Key 数;ComfyUI 走它自己的服务端队列,不在这里并行。并行完成顺序是乱的,所以成品按页号落位,
+  `onPage` 由 `flushPages` **按页序**回调——画卷是顺序写目录的,乱序交付会打乱页序。
+
 **NAI 限流自愈(backends/naiRateLimit.ts)**:闸门只管「同时几个」,管不了「多快一个」。
 release 后立刻 `pump()`,下一个任务在同一 tick 就发出去;而错误是**按槽位隔离**的,于是被
 限流时会打出一串密集失败(429 → release → 立刻再来 → 429),那正是最像滥用的形状。

@@ -284,6 +284,12 @@ export interface NaiSettings extends BackendConn {
    * ComfyUI 无此设置:它有服务端队列,一次性全发即可。
    */
   concurrency: number;
+  /**
+   * 多接入点并发：开启后，出图会在多个「已填 key」的接入点之间轮转/挑最闲的，
+   * 单次请求的并发上限自动抬到可用 key 数（见 backends/naiKeyPool.ts）。
+   * 默认关——单 Key 用户开了没有任何区别，但多 Key 用户按下开关就能提速。
+   */
+  multiKey: boolean;
   /** Vibe 库索引；正文存在 ST user/files，设置中不存大 Base64。 */
   vibes: NaiVibe[];
   /**
@@ -649,7 +655,8 @@ export function newNaiEndpoint(name = '新接入点'): NaiEndpoint {
   return { id: `nep_${Date.now()}_${naiEpSeq}`, name, url: '', key: '' };
 }
 
-function naiDefaults(): NaiSettings {
+/** 出厂 NAI 设置（导出给单测与「恢复默认」用）。 */
+export function naiDefaults(): NaiSettings {
   return {
     ...backendDefaults(NAI_OFFICIAL_URL),
     resolution: '832×1216',
@@ -668,6 +675,7 @@ function naiDefaults(): NaiSettings {
     varietyBoost: true,
     normalizeRefStrength: true,
     concurrency: 1,
+    multiKey: false,
     vibes: [],
     // 用户库为空:库里只有用户自己建的配方,官方推荐的那条是内置只读条目
     // (BUILTIN_NAI_ARTISTS),不进 settings。
@@ -1193,6 +1201,7 @@ function normalizeNai(raw: unknown, def: NaiSettings): NaiSettings {
     normalizeRefStrength:
       typeof o.normalizeRefStrength === 'boolean' ? o.normalizeRefStrength : def.normalizeRefStrength,
     concurrency: Math.round(clampNumber(o.concurrency, def.concurrency, 1, 4)),
+    multiKey: typeof o.multiKey === 'boolean' ? o.multiKey : def.multiKey,
     vibes: Array.isArray(o.vibes)
       ? o.vibes.map((v, i) => normalizeVibe(v, i)).filter((v): v is NaiVibe => v !== null)
       : def.vibes,

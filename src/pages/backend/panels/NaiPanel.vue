@@ -1274,6 +1274,17 @@ async function removeVibe(vibe: NaiVibe) {
           NAI 服务端不排队,并发高容易被限流(429),建议保持 1;超出的请求自动排队等待。
           被限流时会自动退避重试(最多 3 次),并让所有排队任务一起冷却,不会连着撞上去。
         </p>
+
+        <label class="bbi-switch-row">
+          <span class="bbi-field-label">多接入点并发（多 Key 同时出图）</span>
+          <input v-model="settings.nai.multiKey" type="checkbox" class="bbi-checkbox" />
+        </label>
+        <p class="bbi-field-hint">
+          打开后，本次出图会在**所有填了 Key 的接入点**之间挑最闲的那条发，并发上限自动抬到可用 Key 数——
+          画卷一次画多页时会真正并行，速度按 Key 数翻倍。单 Key 用户开了也不会有变化。
+          某条 Key 吃到 429 / 401 会单独冷却 45 秒（对方给了 Retry-After 就按它的），不会拖累其它 Key。
+          注意：多条 Key 意味着多份 Anlas 消耗，请确认每条都是你自己的账号。
+        </p>
       </Collapsible>
 
       <Collapsible title="Vibe 库(氛围转移)" :open="false">

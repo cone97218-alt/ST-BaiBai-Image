@@ -28,7 +28,13 @@ import { comfySimpleParams, composeNegative, composePositive, validateSimpleConf
 import { generateComfyImage, randomSeed, type ComfyImageResult } from '@/backends/comfyui';
 import { generateNaiImage, naiRandomSeed, naiSupportsCharacterPrompts } from '@/backends/nai';
 import { effectiveOrientation, parseSize, pickSize, type Orientation } from '@/backends/size';
-import { acquireNaiSlot } from '@/floor/genQueue';
+import {
+  leaseNaiKey,
+  naiKeyPoolSize,
+  noteNaiKeyFailure,
+  type NaiKeyLease,
+} from '@/backends/naiKeyPool';
+import { acquireNaiSlot, setNaiConcurrency } from '@/floor/genQueue';
 import type { GenerationMeta } from '@/generationMeta';
 import { activeComfyPreset, activeNaiEndpoint, activeOrientationLock, effectiveComfyConn, effectiveNai, settings, type BackendId } from '@/state/settings';
 
@@ -202,7 +208,17 @@ export async function generateImage(
   const charactersApplied = characters.length > 0 && status.supportsCharacters;
 
   let release: (() => void) | null = null;
+  let keyLease: NaiKeyLease | null = null;
   try {
+    // 多 Key 并发：闸门上限跟着可用 key 数走（否则默认 concurrency=1 会把并行退化成串行）。
+    // 每进来一次都重算，这样用户中途加/删接入点、开关并发都能立刻生效。
+    if (isNai) {
+      const nai = settings.nai;
+      const limit = nai.multiKey
+        ? Math.max(1, nai.concurrency, naiKeyPoolSize(nai))
+        : Math.max(1, nai.concurrency);
+      setNaiConcurrency(limit);
+    }
     // 持槽:取到槽位后本函数内一直持有,直到 finally 释放
     if (isNai) release = await acquireNaiSlot(signal);
     progress.onStart?.();
@@ -223,32 +239,45 @@ export async function generateImage(
     let meta: GenerationMeta;
     if (isNai) {
       const nai = effectiveNai();
+      // 多 Key 并发：从池子里租一条最闲的接入点（没开就原样用当前那条）。
+      // 租约必须在 finally 里还，否则池子里的记账会一路涨上去、之后永远压同一条。
+      if (settings.nai.multiKey) keyLease = leaseNaiKey(nai);
+      const leased = keyLease?.nai ?? nai;
       // 画卷的“这次用画师串 B”只在本次请求生效：复制一份设置改 activeArtistId，
       // 绝不写回全局，否则画完画卷会把用户正文出图的画风一起改掉。
       const naiForRequest =
-        input.artistId === undefined ? nai : { ...nai, activeArtistId: input.artistId };
-      const output = await generateNaiImage(
-        naiForRequest,
-        // characters 原样透传:不支持的模型由 buildNaiParameters 自己滤掉(同一口径
-        // naiSupportsCharacterPrompts),在这儿再滤一遍只会多一处会漂的判据
-        {
-          prompt: input.prompt,
-          nl: input.nl ?? '',
-          characters,
-          comic: input.comic,
-          seed: input.seed,
-          size,
-          width: explicit?.width,
-          height: explicit?.height,
-        },
-        signal,
-        {
-          onRetry: info => progress.onRetry?.({ attempt: info.attempt, max: info.max }),
-          onStreamPreview: progress.onStreamPreview,
-        },
-      );
-      result = output.result;
-      meta = { backend: 'nai', model: status.model, ...output.usage };
+        input.artistId === undefined ? leased : { ...leased, activeArtistId: input.artistId };
+      try {
+        const output = await generateNaiImage(
+          naiForRequest,
+          // characters 原样透传:不支持的模型由 buildNaiParameters 自己滤掉(同一口径
+          // naiSupportsCharacterPrompts),在这儿再滤一遍只会多一处会漂的判据
+          {
+            prompt: input.prompt,
+            nl: input.nl ?? '',
+            characters,
+            comic: input.comic,
+            seed: input.seed,
+            size,
+            width: explicit?.width,
+            height: explicit?.height,
+          },
+          signal,
+          {
+            onRetry: info => progress.onRetry?.({ attempt: info.attempt, max: info.max }),
+            onStreamPreview: progress.onStreamPreview,
+          },
+        );
+        result = output.result;
+        meta = { backend: 'nai', model: status.model, ...output.usage };
+      } catch (error) {
+        // 限流/鉴权类失败给这条 key 记一笔冷却，下一张自然换一条；别的错误原样抛。
+        if (keyLease?.endpointId) {
+          const reason = error as { status?: number; retryAfterMs?: number | null };
+          noteNaiKeyFailure(keyLease.endpointId, reason?.status, reason?.retryAfterMs ?? null);
+        }
+        throw error;
+      }
     } else {
       const conn = effectiveComfyConn();
       result = await generateComfyImage(
@@ -296,6 +325,7 @@ export async function generateImage(
     progress.onRetry?.(null);
     return { result, seed: input.seed, size, backend: status.backend, charactersApplied, meta };
   } finally {
+    keyLease?.release();
     release?.();
   }
 }

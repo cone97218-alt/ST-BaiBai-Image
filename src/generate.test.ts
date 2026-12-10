@@ -14,7 +14,10 @@ vi.mock('@/backends/comfyui', async importOriginal => ({
   ...(await importOriginal<typeof import('@/backends/comfyui')>()),
   generateComfyImage: vi.fn(),
 }));
-vi.mock('@/floor/genQueue', () => ({ acquireNaiSlot: vi.fn() }));
+vi.mock('@/floor/genQueue', () => ({
+  acquireNaiSlot: vi.fn(),
+  setNaiConcurrency: vi.fn(),
+}));
 
 function fakeResult() {
   return { url: 'data:image/png;base64,AAAA', filename: 'x.png', format: 'png', revoke: vi.fn() };

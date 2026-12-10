@@ -247,6 +247,7 @@ function makeMockNai(overrides: Partial<NaiSettings> = {}): NaiSettings {
     varietyBoost: false,
     normalizeRefStrength: false,
     concurrency: 1,
+    multiKey: false,
     vibes: [],
     artistPresets: [],
     activeArtistId: '',

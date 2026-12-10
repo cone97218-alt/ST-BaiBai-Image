@@ -6,10 +6,12 @@ import { parseComicPlan } from '@/autoTag/comicProtocol';
 import { autoTagProfile, buildAutoTagMessages } from '@/autoTag/prompt';
 import { parseImagePlan, type ImageInsertion, type ImagePlan } from '@/autoTag/protocol';
 import { BUILTIN_NAI_ARTISTS } from '@/backends/nai';
+import { naiKeyPoolSize } from '@/backends/naiKeyPool';
 import { normalizeOrientation, type Orientation } from '@/backends/size';
 import { deleteImageFileOnly, saveExternalImage } from '@/floor/storage';
 import { backendStatus, decideSeed, generateImage } from '@/generate';
 import type { GenerationMeta } from '@/generationMeta';
+import { mapLimit } from '@/pool';
 import { getContext, isAiStoryMessage } from '@/st/context';
 import { serializeImageTag, stripImageTags } from '@/st/imageTagRegex';
 import {
@@ -401,8 +403,35 @@ export async function generateFromRecipe(
 
   await options.onPlan?.(planToPublic(insertions));
 
+  /**
+   * 多 Key 并发画页。
+   *
+   * 只有「NAI + 开了多接入点并发」才并行：ComfyUI 有自己的服务端队列，一次全发反而
+   * 让它的队列更难看清；单 Key 并行只会连续吃 429。
+   * 并发数取「可用 key 数」，与 generate 里的闸门上限同一个口径。
+   */
+  const parallel = settings.defaultBackend === 'nai' && settings.nai.multiKey
+    ? Math.max(1, Math.min(naiKeyPoolSize(settings.nai), total - startIndex))
+    : 1;
+  /** 按页号落位：并行完成顺序是乱的，成品要按正文顺序交付。 */
+  const pending: Array<PublicRecipePage | null> = new Array(total).fill(null);
+  let emitCursor = startIndex;
+  /** 只按页号顺序逐页回调：调用方（画卷）是顺序写目录的，乱序交付会打乱页序。 */
+  const flushPages = async (): Promise<void> => {
+    while (emitCursor < total) {
+      const ready = pending[emitCursor];
+      if (!ready) return;
+      pending[emitCursor] = null;
+      if (options.onPage) await options.onPage(ready, emitCursor, total);
+      emitCursor += 1;
+    }
+  };
+
+  const indexes: number[] = [];
+  for (let index = startIndex; index < total; index += 1) indexes.push(index);
+
   try {
-  for (let index = startIndex; index < total; index += 1) {
+  await mapLimit(indexes, parallel, async index => {
     throwIfAborted(signal);
     const insertion = insertions[index];
     report({ phase: 'generating', page: index + 1, pages: total });
@@ -478,11 +507,13 @@ export async function generateFromRecipe(
       height: meta.height,
       charactersApplied: output.charactersApplied,
     };
-    pages.push(page);
-    // 逐页回调：调用方可以立刻把这一页写进画卷目录；失败也不影响前面已存页。
-    if (options.onPage) await options.onPage(page, index, total);
+    // 并行时完成顺序是乱的：先按页号落位，再由 flushPages 按顺序逐页回调。
+    pages[index] = page;
+    pending[index] = page;
+    await flushPages();
+    // 图已落盘 / 已交付，及时释放 dataURL，别让并行把内存顶爆
     output.result.revoke();
-  }
+  });
   } catch (error) {
     // 没有 onPage 的调用方仍按老行为清理孤儿图；接了逐页回调的画卷保留已画页。
     if (!keepOnFailure) {
@@ -495,14 +526,15 @@ export async function generateFromRecipe(
       }
     }
     const failure = toPublicError(error) as Error & { savedPages?: number };
-    failure.savedPages = pages.length;
+    failure.savedPages = pages.filter(Boolean).length;
     throw failure;
   }
 
+  const ordered = pages.filter((page): page is PublicRecipePage => !!page);
   return {
     apiVersion: PUBLIC_API_VERSION,
     pluginVersion: PLUGIN_VERSION,
-    pages,
+    pages: ordered,
     backend: status.backend,
     presetId: preset.id,
     artistId: typeof request.artistId === 'string' ? request.artistId : '',
