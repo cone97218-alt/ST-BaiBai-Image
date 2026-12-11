@@ -54,7 +54,7 @@ const TEXT_CONTRACT = `【输出格式｜必须严格遵守】
     { "name": "显示名", "voiceRole": "小手机角色 App 里的名字" }
   ],
   "lines": [
-    { "speaker": "显示名", "text": "这一句的朗读文本", "translation": "中文对照（可省略）", "emotion": "tender", "pauseAfter": 500 }
+    { "speaker": "显示名", "text": "这一句的朗读文本", "translation": "中文对照（可省略）", "emotion": "tender", "pauseAfter": 500, "scene": 0 }
   ]
 }
 
@@ -70,7 +70,7 @@ const TEXT_CONTRACT = `【输出格式｜必须严格遵守】
 9. layout 决定背景图里人物站在哪：right-third = 右三分之一，left-third = 左三分之一，center-back = 中央背影，top-down = 俯视桌面。整篇只选一个。
 10. 双语：如果角色用非中文说话，text 写该角色的原文（给 TTS 朗读），translation 写中文对照；旁白用中文，translation 可省略。整篇都是中文时，所有 translation 都可以省略。
 11. translation 只做对照，不参与朗读；不要把两种语言都塞进 text。
-12. 不要在 text 里写「某某说：」、舞台说明或解释；text 只写要读出来的话。`;
+12. 不要在 text 里写「某某说：」、舞台说明或解释；text 只写要读出来的话。\n13. scene 是场景编号，从 0 开始；换地点、换时间、换动作阶段（比如从说话变成做别的）时 +1，同一场景的连续台词用同一个编号。背景图会按 scene 分段来画，所以只在真的换场景时才加一，不要每句都加。`;
 
 const SPEAKER_RULE = `【说话人与声音】
 - 旁白只负责环境、动作、心理，不替角色说台词；只有开启「旁白规则」时才允许出现旁白。
