@@ -876,7 +876,7 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
             </div>
 
             <!-- 展开详情面板 -->
-            <div v-if="expandedEntries.has(entry.id)" class="bbi-pm-entry-body">
+            <div v-show="expandedEntries.has(entry.id)" class="bbi-pm-entry-body">
               <!-- Kind === 'text' -->
               <template v-if="entry.kind === 'text'">
                 <div class="bbi-pm-field-row">
@@ -1249,6 +1249,8 @@ const MARKER_DESCRIPTIONS: Record<PromptMarkerKey, string> = {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 展开/收起时内容高度变化，保留滚动条槽位，避免整页跟着横向抖一下。 */
+  scrollbar-gutter: stable;
   padding: 14px;
   display: flex;
   flex-direction: column;
