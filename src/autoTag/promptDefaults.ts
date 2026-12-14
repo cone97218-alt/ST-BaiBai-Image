@@ -598,6 +598,8 @@ export const COMIC_CHARS_RULE = `[角色身份、外观与连续性]
 2. 角色分类与入画资格：
    - 【已建档角色】：命中【角色固定外貌库】同名条目，照抄库中固定字段，用词一字不改，1girl/1boy 转为 girl/boy。同人角色 fandom 身份 tag 置于首位。
    - 【本次建档角色】：库里没有的有名有姓正式角色，首次出场必须建档，通过 changes 报告 field:"new"；同人角色 fields 必须带 fandom，原创不带。
+     - 建档写法：{"name":"角色名","field":"new","fields":{"sex":"1girl","hair":"long black hair","eyes":"blue eyes","skin":"","body":"","extra":"","outfit":"","fandom":""},"nl":"英文固定外貌简述","position":"P2","reason":"首次出场建档"}（hair 与 eyes 必填；原创角色省略 fandom；不要写临时姿势/场景）。
+     - 永久外貌变化写法：{"name":"角色名","field":"hair","value":"short red hair","position":"P4","reason":"染发剪短"}（field 只能是 sex/hair/eyes/skin/body/extra/outfit/fandom/nl；带 [locked] 标记的全局角色不得报告任何 changes）。
    - 【一次性指称角色】：正文只给了指称（如“店主”、“三年级队长”）、无设定且不持续参与剧情的路人——不建档、不进库、不写 changes。若他是核心互动参与者照常入画，name 直接用正文原指称，外貌按世界观一次性补全，绝不为他编造人名。
    - 【群体与人群】：士兵们、围观学生等群体不建立独立角色槽位，作为环境整体留在 page.base。
 3. 名字一致性（Name Consistency，必须严格遵守）：

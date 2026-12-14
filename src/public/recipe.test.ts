@@ -29,11 +29,16 @@ vi.mock('@/autoTag/bookMemory', () => ({ readBookMemory: vi.fn(() => null) }));
 
 vi.mock('@/autoTag/charAnchors', () => ({
   resolveCharAnchors: vi.fn(() => ({ text: null, entries: [] })),
+  planChangeOps: vi.fn(() => []),
+  applyPositionedCharRefs: vi.fn((text: string) => ({ text, unknown: [] })),
 }));
 
 vi.mock('@/state/charTags', () => ({
   charTagsBeforeFloor: vi.fn(() => []),
   lockedCharTagNames: vi.fn(() => new Set()),
+  charTagLib: { entries: [] },
+  applyCharTagOps: vi.fn((entries: unknown[]) => entries),
+  upsertCharTag: vi.fn(() => true),
 }));
 
 vi.mock('@/floor/storage', () => ({
@@ -257,5 +262,84 @@ describe('画卷公开接口', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
     expect(vi.mocked(saveExternalImage)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(deleteImageFileOnly)).not.toHaveBeenCalled();
+  });
+
+  it('新建角色 changes 会同步写入角色管理库', async () => {
+    const { planChangeOps } = await import('@/autoTag/charAnchors');
+    const { applyCharTagOps, upsertCharTag } = await import('@/state/charTags');
+    const createdEntry = {
+      name: '小雪',
+      fields: {
+        fandom: '',
+        sex: '1girl',
+        hair: 'long silver hair',
+        eyes: 'blue eyes',
+        skin: '',
+        body: '',
+        extra: '',
+        outfit: '',
+      },
+      raw: '',
+      nl: 'A girl with long silver hair and blue eyes.',
+      source: 'ai' as const,
+      desc: '',
+      history: [],
+    };
+    vi.mocked(planChangeOps).mockReturnValueOnce([
+      {
+        op: {
+          kind: 'new',
+          name: '小雪',
+          fields: createdEntry.fields,
+          raw: '',
+          nl: createdEntry.nl,
+          source: 'ai',
+          desc: '',
+          reason: '首次出场建档',
+          at: 1,
+        },
+        sourceLine: 0,
+      },
+    ]);
+    vi.mocked(applyCharTagOps).mockReturnValueOnce([createdEntry]);
+    vi.mocked(parseImagePlan).mockReturnValueOnce({
+      images: [
+        {
+          position: 'P1',
+          sourceLine: 0,
+          tag: '1girl, smile',
+          nl: '',
+          negative: '',
+          characters: [],
+          size: 'portrait',
+        },
+      ],
+      changes: [
+        {
+          name: '小雪',
+          field: 'new',
+          value: JSON.stringify(createdEntry.fields),
+          nl: createdEntry.nl,
+          reason: '首次出场建档',
+          position: 'P1',
+          sourceLine: 0,
+        },
+      ],
+    });
+    vi.mocked(generateImage).mockResolvedValueOnce({
+      result: fakeResult(),
+      seed: 4242,
+      size: 'portrait',
+      backend: 'nai',
+      charactersApplied: false,
+      meta: fakeMeta(),
+    });
+
+    await generateFromRecipe({
+      floors: [0],
+      presetId: BUILTIN_NAI_SINGLE_PRESET.id,
+    });
+
+    expect(upsertCharTag).toHaveBeenCalledWith(createdEntry);
   });
 });

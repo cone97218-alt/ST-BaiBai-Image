@@ -2,8 +2,8 @@ import { requestCompletion, requestViaMainApi } from '@/api/client';
 import { readBookMemory } from '@/autoTag/bookMemory';
 import {
   applyPositionedCharRefs,
+  planChangeOps,
   resolveCharAnchors,
-  type PositionedCharOp,
 } from '@/autoTag/charAnchors';
 import { prepareTargetText } from '@/autoTag/clean';
 import { beginGeneration, clearGeneration, consumeGeneration } from '@/autoTag/generationGate';
@@ -12,17 +12,12 @@ import { rebaseImagePositions, type RebaseReport } from '@/autoTag/rebase';
 import { buildSlotTaskNote } from '@/autoTag/slotPlan';
 import {
   BBI_CHAR_EXTRA_KEY,
-  CHAR_TAG_FIELDS,
   charTagsBeforeFloor,
-  createCharTagNewOp,
-  createCharTagSetOp,
-  emptyCharFields,
   lockedCharTagNames,
   makeCharTagFloorDelta,
   readCharTagFloorDelta,
   recomputeCharTags,
   type CharTagAutoOp,
-  type CharTagField,
 } from '@/state/charTags';
 import { injectImageTags, parseImagePlan, type ImagePlan } from '@/autoTag/protocol';
 import { parseComicPlan } from '@/autoTag/comicProtocol';
@@ -130,50 +125,6 @@ function describeRebase(report: RebaseReport): string {
   if (report.remapped) parts.push(`跟随改写句 ${report.remapped}`);
   if (report.drifted) parts.push(`顺延到上一段 ${report.drifted}`);
   return parts.join(' · ');
-}
-
-/** 把 AI 报告的 changes 转成当前楼层操作;真正写回在正文 CAS 成功时一次完成。 */
-function planChangeOps(plan: ImagePlan): PositionedCharOp[] {
-  const ops: PositionedCharOp[] = [];
-  for (const change of plan.changes) {
-    let op: CharTagAutoOp | null = null;
-    if (change.field === 'new') {
-      // value 可能是结构化字段的 JSON 串(protocol.ts 拼),也可能是整串 tag 文本
-      let fields: Partial<Record<CharTagField, string>> | null = null;
-      let value = '';
-      if (change.value.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(change.value) as Record<string, unknown>;
-          const picked: Partial<Record<CharTagField, string>> = {};
-          for (const field of CHAR_TAG_FIELDS) {
-            const value = parsed[field];
-            if (typeof value === 'string' && value.trim()) picked[field] = value.trim();
-          }
-          if (Object.keys(picked).length) fields = picked;
-        } catch {
-          /* 非 JSON → 当整串处理 */
-        }
-      }
-      if (!fields && change.value) value = change.value;
-      op = createCharTagNewOp(
-        {
-          name: change.name,
-          fields: { ...emptyCharFields(), ...(fields ?? {}) },
-          raw: value,
-          nl: change.nl ?? '',
-          source: 'ai',
-          desc: '',
-        },
-        change.reason,
-      );
-    } else if (change.field === 'nl') {
-      op = createCharTagSetOp(change.name, 'nl', change.value || change.nl || '', change.reason);
-    } else {
-      op = createCharTagSetOp(change.name, change.field, change.value, change.reason);
-    }
-    if (op) ops.push({ op, sourceLine: change.sourceLine });
-  }
-  return ops.sort((left, right) => left.sourceLine - right.sourceLine);
 }
 
 async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> {

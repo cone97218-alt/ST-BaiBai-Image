@@ -3,10 +3,14 @@ import {
   CHAR_TAG_FIELD_LABELS,
   CHAR_TAG_FIELDS,
   applyCharTagOps,
+  createCharTagNewOp,
+  createCharTagSetOp,
+  emptyCharFields,
   type CharTagAutoOp,
   type CharTagEntry,
   type CharTagField,
 } from '@/state/charTags';
+import type { ImagePlan } from '@/autoTag/protocol';
 import { getTagGenChannel } from '@/state/settings';
 
 /**
@@ -241,6 +245,50 @@ export function applyCharRefs(
 export interface PositionedCharOp {
   op: CharTagAutoOp;
   sourceLine: number;
+}
+
+/** 把 AI 报告的 changes 转成按正文位置排序的角色库操作。 */
+export function planChangeOps(plan: Pick<ImagePlan, 'changes'>): PositionedCharOp[] {
+  const ops: PositionedCharOp[] = [];
+  for (const change of plan.changes) {
+    let op: CharTagAutoOp | null = null;
+    if (change.field === 'new') {
+      // value 可能是结构化字段的 JSON 串(protocol.ts 拼),也可能是整串 tag 文本
+      let fields: Partial<Record<CharTagField, string>> | null = null;
+      let value = '';
+      if (change.value.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(change.value) as Record<string, unknown>;
+          const picked: Partial<Record<CharTagField, string>> = {};
+          for (const field of CHAR_TAG_FIELDS) {
+            const fieldVal = parsed[field];
+            if (typeof fieldVal === 'string' && fieldVal.trim()) picked[field] = fieldVal.trim();
+          }
+          if (Object.keys(picked).length) fields = picked;
+        } catch {
+          /* 非 JSON → 当整串处理 */
+        }
+      }
+      if (!fields && change.value) value = change.value;
+      op = createCharTagNewOp(
+        {
+          name: change.name,
+          fields: { ...emptyCharFields(), ...(fields ?? {}) },
+          raw: value,
+          nl: change.nl ?? '',
+          source: 'ai',
+          desc: '',
+        },
+        change.reason,
+      );
+    } else if (change.field === 'nl') {
+      op = createCharTagSetOp(change.name, 'nl', change.value || change.nl || '', change.reason);
+    } else {
+      op = createCharTagSetOp(change.name, change.field, change.value, change.reason);
+    }
+    if (op) ops.push({ op, sourceLine: change.sourceLine });
+  }
+  return ops.sort((left, right) => left.sourceLine - right.sourceLine);
 }
 
 /**

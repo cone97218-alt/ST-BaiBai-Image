@@ -1,6 +1,6 @@
 import { requestCompletion, requestViaMainApi } from '@/api/client';
 import { readBookMemory } from '@/autoTag/bookMemory';
-import { resolveCharAnchors } from '@/autoTag/charAnchors';
+import { applyPositionedCharRefs, planChangeOps, resolveCharAnchors } from '@/autoTag/charAnchors';
 import { prepareTargetText, type PreparedTargetText, type TargetSegment } from '@/autoTag/clean';
 import { parseComicPlan } from '@/autoTag/comicProtocol';
 import { autoTagProfile, buildAutoTagMessages } from '@/autoTag/prompt';
@@ -15,8 +15,11 @@ import { mapLimit } from '@/pool';
 import { getContext, isAiStoryMessage } from '@/st/context';
 import { serializeImageTag, stripImageTags } from '@/st/imageTagRegex';
 import {
+  applyCharTagOps,
+  charTagLib,
   charTagsBeforeFloor,
   lockedCharTagNames,
+  upsertCharTag,
 } from '@/state/charTags';
 import { getTagGenChannel, settings } from '@/state/settings';
 import { BUILTIN_PROMPT_PRESETS } from '@/autoTag/promptPresets';
@@ -425,6 +428,69 @@ export async function generateFromRecipe(
   const insertions: ImageInsertion[] = resumed ? plan.images : plan.images.slice(0, maxPages);
   if (!insertions.length) {
     throw publicError('backend_error', 'AI 没有选出可绘制的画面');
+  }
+
+  // 画卷/漫画新建或变更的角色 DNA 同步写入柏宝绘角色管理，避免“画漫画建了档但角色库里看不到”。
+  if (!resumed && plan.changes.length) {
+    const planOps = planChangeOps(plan);
+    const effectiveOps = lockedNames.size
+      ? planOps.filter(item => !lockedNames.has(item.op.name))
+      : planOps;
+    if (effectiveOps.length) {
+      const touchedNames = new Set(effectiveOps.map(item => item.op.name));
+      const updated = applyCharTagOps(
+        charTagLib.entries,
+        effectiveOps.map(item => item.op),
+        -1,
+        lockedNames,
+      );
+      for (const entry of updated) {
+        if (touchedNames.has(entry.name)) {
+          upsertCharTag(entry);
+        }
+      }
+      for (const insertion of insertions) {
+        const tagRes = applyPositionedCharRefs(
+          insertion.tag,
+          anchors.entries,
+          effectiveOps,
+          insertion.sourceLine,
+          'tag',
+          lockedNames,
+        );
+        if (tagRes.text) insertion.tag = tagRes.text;
+        if (insertion.nl) {
+          insertion.nl = applyPositionedCharRefs(
+            insertion.nl,
+            anchors.entries,
+            effectiveOps,
+            insertion.sourceLine,
+            'nl',
+            lockedNames,
+          ).text;
+        }
+        for (const character of insertion.characters) {
+          character.tag = applyPositionedCharRefs(
+            character.tag,
+            anchors.entries,
+            effectiveOps,
+            insertion.sourceLine,
+            'tag',
+            lockedNames,
+          ).text;
+          if (character.nl) {
+            character.nl = applyPositionedCharRefs(
+              character.nl,
+              anchors.entries,
+              effectiveOps,
+              insertion.sourceLine,
+              'nl',
+              lockedNames,
+            ).text;
+          }
+        }
+      }
+    }
   }
   const startIndex = resumed
     ? Math.min(insertions.length, Math.max(0, Math.floor(Number(request.startIndex) || 0)))

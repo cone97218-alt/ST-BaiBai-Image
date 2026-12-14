@@ -28,6 +28,37 @@ export interface ComicPageData {
   panels: ComicPanel[];
 }
 
+function extractJsonArrayAfterKey(raw: string, key: string): string | null {
+  const keyRe = new RegExp(`"${key}"\\s*:\\s*\\[`, 'g');
+  const match = keyRe.exec(raw);
+  if (!match) return null;
+  const start = match.index + match[0].length - 1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  return null;
+}
 function cleanMarkdownFences(text: string): string {
   const match = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   return match ? match[1].trim() : text.trim();
@@ -239,9 +270,9 @@ export function parseComicPlan(
   }
   if (changes.length === 0) {
     try {
-      const match = raw.match(/"changes"\s*:\s*(\[[^\]]*\])/);
-      if (match) {
-        const parsed = JSON.parse(match[1]) as unknown;
+      const arrayLiteral = extractJsonArrayAfterKey(raw, 'changes');
+      if (arrayLiteral) {
+        const parsed = JSON.parse(arrayLiteral) as unknown;
         changes = parseChanges(parsed, positions);
       }
     } catch {

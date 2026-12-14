@@ -288,8 +288,38 @@ export function serializeImageTag(content: ImageTagContent): string {
  * size 刻意不出现:它是画幅方向，不是提示词内容，卡片上也从来不显示。
  */
 export function formatPromptText(
-  content: Pick<ImageTagContent, 'tag' | 'nl' | 'negative' | 'characters'>,
+  content: Pick<ImageTagContent, 'tag' | 'nl' | 'negative' | 'characters' | 'comic'>,
 ): string {
+  const comicPanels = content.comic?.format === 'nai5-comic' && Array.isArray(content.comic.panels)
+    ? content.comic.panels
+    : null;
+  if (comicPanels && comicPanels.length > 0) {
+    const panelBlocks = comicPanels.map((panel, index) => {
+      const title = `[${panel.id || `P${index + 1}`}]`;
+      const chars = Array.isArray(panel.characters)
+        ? panel.characters.map(character =>
+            [
+              `角色: ${character.character_id || 'Character'}`,
+              character.positive,
+              character.negative ? `Negative: ${character.negative}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+          )
+        : [];
+      return [title, panel.description, panel.non_character, ...chars]
+        .filter(Boolean)
+        .join('\n');
+    });
+    return [
+      content.tag,
+      content.nl,
+      ...panelBlocks,
+      content.negative ? `Negative: ${content.negative}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
   return [
     content.tag,
     content.nl,
