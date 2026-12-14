@@ -34,10 +34,14 @@ vi.mock('@/autoTag/charAnchors', () => ({
 }));
 
 vi.mock('@/state/charTags', () => ({
+  BBI_CHAR_EXTRA_KEY: 'bbiCharChanges',
   charTagsBeforeFloor: vi.fn(() => []),
   lockedCharTagNames: vi.fn(() => new Set()),
   charTagLib: { entries: [] },
   applyCharTagOps: vi.fn((entries: unknown[]) => entries),
+  makeCharTagFloorDelta: vi.fn((ops: unknown[], swipe: number) => (ops.length ? { v: 1, swipe, ops } : undefined)),
+  readCharTagFloorDelta: vi.fn(() => null),
+  recomputeCharTags: vi.fn(),
   upsertCharTag: vi.fn(() => true),
 }));
 
@@ -264,9 +268,9 @@ describe('画卷公开接口', () => {
     expect(vi.mocked(deleteImageFileOnly)).not.toHaveBeenCalled();
   });
 
-  it('新建角色 changes 会同步写入角色管理库', async () => {
+  it('新建角色 changes 会绑定到来源楼层与 swipe 并刷新角色管理库', async () => {
     const { planChangeOps } = await import('@/autoTag/charAnchors');
-    const { applyCharTagOps, upsertCharTag } = await import('@/state/charTags');
+    const { makeCharTagFloorDelta, recomputeCharTags } = await import('@/state/charTags');
     const createdEntry = {
       name: '小雪',
       fields: {
@@ -285,23 +289,18 @@ describe('画卷公开接口', () => {
       desc: '',
       history: [],
     };
-    vi.mocked(planChangeOps).mockReturnValueOnce([
-      {
-        op: {
-          kind: 'new',
-          name: '小雪',
-          fields: createdEntry.fields,
-          raw: '',
-          nl: createdEntry.nl,
-          source: 'ai',
-          desc: '',
-          reason: '首次出场建档',
-          at: 1,
-        },
-        sourceLine: 0,
-      },
-    ]);
-    vi.mocked(applyCharTagOps).mockReturnValueOnce([createdEntry]);
+    const op = {
+      kind: 'new' as const,
+      name: '小雪',
+      fields: createdEntry.fields,
+      raw: '',
+      nl: createdEntry.nl,
+      source: 'ai' as const,
+      desc: '',
+      reason: '首次出场建档',
+      at: 1,
+    };
+    vi.mocked(planChangeOps).mockReturnValueOnce([{ op, sourceLine: 0 }]);
     vi.mocked(parseImagePlan).mockReturnValueOnce({
       images: [
         {
@@ -340,6 +339,7 @@ describe('画卷公开接口', () => {
       presetId: BUILTIN_NAI_SINGLE_PRESET.id,
     });
 
-    expect(upsertCharTag).toHaveBeenCalledWith(createdEntry);
+    expect(makeCharTagFloorDelta).toHaveBeenCalledWith([op], 0);
+    expect(recomputeCharTags).toHaveBeenCalled();
   });
 });

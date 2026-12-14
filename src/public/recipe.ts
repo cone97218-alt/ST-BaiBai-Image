@@ -15,11 +15,16 @@ import { mapLimit } from '@/pool';
 import { getContext, isAiStoryMessage } from '@/st/context';
 import { serializeImageTag, stripImageTags } from '@/st/imageTagRegex';
 import {
+  BBI_CHAR_EXTRA_KEY,
   applyCharTagOps,
   charTagLib,
   charTagsBeforeFloor,
   lockedCharTagNames,
+  makeCharTagFloorDelta,
+  readCharTagFloorDelta,
+  recomputeCharTags,
   upsertCharTag,
+  type CharTagAutoOp,
 } from '@/state/charTags';
 import { getTagGenChannel, settings } from '@/state/settings';
 import { BUILTIN_PROMPT_PRESETS } from '@/autoTag/promptPresets';
@@ -381,6 +386,13 @@ export async function generateFromRecipe(
     maxImages: maxPages,
     contextMessages,
   };
+  const anchorMessage = !hasText ? context.chat?.[target.first] : undefined;
+  const anchorSwipe = anchorMessage
+    ? (typeof (anchorMessage as { swipe_id?: unknown }).swipe_id === 'number'
+        ? (anchorMessage as { swipe_id: number }).swipe_id
+        : 0)
+    : 0;
+  const expectedChatId = context.getCurrentChatId?.() ?? '';
   const memory = readBookMemory(target.first, target.sourceText, context.name1);
   const entriesBefore = charTagsBeforeFloor(target.first);
   const lockedNames = lockedCharTagNames();
@@ -430,25 +442,70 @@ export async function generateFromRecipe(
     throw publicError('backend_error', 'AI 没有选出可绘制的画面');
   }
 
-  // 画卷/漫画新建或变更的角色 DNA 同步写入柏宝绘角色管理，避免“画漫画建了档但角色库里看不到”。
+  // 画卷/漫画新建或变更的角色 DNA：
+  // - 来自聊天楼层时，绑定到来源楼层 + 当前 swipe（extra[BBI_CHAR_EXTRA_KEY]），既能在角色管理里立刻看到、
+  //   也能被下一楼继承；若用户在该楼 swipe 换了新回复，旧 swipe 的建档会自动失效、不会串台；
+  // - 来自纯文本（如留声文稿）时，直接写入聊天基线。
   if (!resumed && plan.changes.length) {
     const planOps = planChangeOps(plan);
     const effectiveOps = lockedNames.size
       ? planOps.filter(item => !lockedNames.has(item.op.name))
       : planOps;
     if (effectiveOps.length) {
-      const touchedNames = new Set(effectiveOps.map(item => item.op.name));
-      const updated = applyCharTagOps(
-        charTagLib.entries,
-        effectiveOps.map(item => item.op),
-        -1,
-        lockedNames,
-      );
-      for (const entry of updated) {
-        if (touchedNames.has(entry.name)) {
-          upsertCharTag(entry);
+      const liveMessage = !hasText ? context.chat?.[target.first] : undefined;
+      const liveSwipe = liveMessage
+        ? (typeof (liveMessage as { swipe_id?: unknown }).swipe_id === 'number'
+            ? (liveMessage as { swipe_id: number }).swipe_id
+            : 0)
+        : 0;
+      const sameChat = !expectedChatId || (context.getCurrentChatId?.() ?? '') === expectedChatId;
+      const sameAnchor =
+        Boolean(liveMessage) &&
+        sameChat &&
+        (!anchorMessage || liveMessage === anchorMessage || liveMessage.send_date === anchorMessage.send_date) &&
+        liveSwipe === anchorSwipe;
+
+      if (!hasText && liveMessage && sameAnchor) {
+        const previousDelta = readCharTagFloorDelta(liveMessage);
+        const baseOps: CharTagAutoOp[] =
+          previousDelta && previousDelta.swipe === liveSwipe ? [...previousDelta.ops] : [];
+        const newOps = effectiveOps.map(item => item.op);
+        for (const op of newOps) {
+          const dupIndex = baseOps.findIndex(existing =>
+            existing.kind === op.kind &&
+            existing.name === op.name &&
+            (existing.kind === 'new' || (op.kind === 'set' && existing.field === op.field)),
+          );
+          if (dupIndex >= 0) {
+            if (op.kind === 'set') baseOps[dupIndex] = op;
+          } else {
+            baseOps.push(op);
+          }
+        }
+        const delta = makeCharTagFloorDelta(baseOps, liveSwipe);
+        const nextExtra = { ...(liveMessage.extra ?? {}) };
+        if (delta) nextExtra[BBI_CHAR_EXTRA_KEY] = delta;
+        else delete nextExtra[BBI_CHAR_EXTRA_KEY];
+        liveMessage.extra = nextExtra;
+        recomputeCharTags();
+        void context.saveChat?.().catch((error: unknown) => {
+          console.warn('[柏宝绘] 画卷角色建档保存失败', error);
+        });
+      } else if (hasText) {
+        const touchedNames = new Set(effectiveOps.map(item => item.op.name));
+        const updated = applyCharTagOps(
+          charTagLib.entries,
+          effectiveOps.map(item => item.op),
+          -1,
+          lockedNames,
+        );
+        for (const entry of updated) {
+          if (touchedNames.has(entry.name)) {
+            upsertCharTag(entry);
+          }
         }
       }
+
       for (const insertion of insertions) {
         const tagRes = applyPositionedCharRefs(
           insertion.tag,
