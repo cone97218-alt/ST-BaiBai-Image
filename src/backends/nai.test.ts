@@ -627,6 +627,33 @@ describe('buildNaiParameters', () => {
     expect(base.slice(0, textPos)).toContain('bottom panel, dim bedroom');
     expect(base.slice(textPos)).toBe('Text: 序幕\n莲司（来电）');
   });
+
+  it('merges separate JSON Text field on comic character into char_caption', () => {
+    const p = buildNaiParameters(nai({ model: 'nai-diffusion-4-5-full' }), {
+      prompt: 'comic, 2 panels',
+      comic: {
+        format: 'nai5-comic',
+        page: { base: 'comic, 2 panels' },
+        panels: [
+          {
+            id: 'P1',
+            characters: [
+              {
+                character_id: 'C1',
+                positive: 'boy, short black hair, speech bubble',
+                Text: '乖，别怕。',
+              },
+            ],
+          },
+        ],
+      },
+      seed: 9,
+    });
+    const v4Prompt = p.v4_prompt as { caption: { char_captions: Array<{ char_caption: string }> } };
+    expect(v4Prompt.caption.char_captions[0].char_caption).toBe(
+      'boy, short black hair, speech bubble Text: 乖，别怕。',
+    );
+  });
 });
 
 describe('skipCfgAboveSigma', () => {

@@ -395,12 +395,21 @@ function splitComicTextSuffix(raw: string | undefined): { visual: string; texts:
  * 所有画面描述（page.base / page.non_character 画面 / 各格 description 与 non_character 画面）
  * 一律放在前面，任何非人物 Text: 台词统一收在末尾，防止画面描述落进 Text: 后面被画进气泡。
  */
+function mergeSeparateText(base: string | undefined, extraText: unknown): string {
+  const cleanBase = String(base ?? '').trim();
+  const extra = typeof extraText === 'string' ? extraText.trim() : '';
+  if (!extra || /(?:^|[\s,，])Text\s*[:：]/i.test(cleanBase)) return cleanBase;
+  return cleanBase ? `${cleanBase} Text: ${extra}` : `Text: ${extra}`;
+}
+
 function buildComicBaseCaption(basePrompt: string, comic?: ComicPageData): string {
   if (!comic || !Array.isArray(comic.panels) || !comic.panels.length) return basePrompt;
   const visuals: string[] = [basePrompt.trim()].filter(Boolean);
   const texts: string[] = [];
 
-  const pageNonChar = splitComicTextSuffix(comic.page?.non_character);
+  const pageNonChar = splitComicTextSuffix(
+    mergeSeparateText(comic.page?.non_character, comic.page?.Text ?? comic.page?.text),
+  );
   if (pageNonChar.visual) visuals.push(pageNonChar.visual);
   texts.push(...pageNonChar.texts);
 
@@ -409,7 +418,9 @@ function buildComicBaseCaption(basePrompt: string, comic?: ComicPageData): strin
     const desc = splitComicTextSuffix(panel.description);
     if (desc.visual) visuals.push(desc.visual);
     texts.push(...desc.texts);
-    const nonChar = splitComicTextSuffix(panel.non_character);
+    const nonChar = splitComicTextSuffix(
+      mergeSeparateText(panel.non_character, panel.Text ?? panel.text),
+    );
     if (nonChar.visual) visuals.push(nonChar.visual);
     texts.push(...nonChar.texts);
   }
@@ -478,7 +489,7 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
         for (const panel of values.comic.panels) {
           if (!Array.isArray(panel.characters)) continue;
           for (const c of panel.characters) {
-            const pos = (c.positive || '').trim();
+            const pos = mergeSeparateText(c.positive, c.Text ?? c.text);
             if (!pos) continue;
             const center = c.center ?? { x: 0.5, y: 0.5 };
             charCaptions.push({

@@ -6,12 +6,17 @@ export interface ComicPageBase {
   base: string;
   non_character?: string;
   position?: string;
+  Text?: string;
+  text?: string;
 }
 
 export interface ComicPanelCharacter {
   character_id: string;
+  name?: string;
   positive: string;
   negative?: string;
+  Text?: string;
+  text?: string;
   center?: { x: number; y: number };
 }
 
@@ -19,6 +24,8 @@ export interface ComicPanel {
   id: string;
   description?: string;
   non_character?: string;
+  Text?: string;
+  text?: string;
   characters: ComicPanelCharacter[];
 }
 
@@ -186,6 +193,42 @@ function resolvePagePosition(
   return { position: target.id, sourceLine: target.sourceLine };
 }
 
+/** 若模型把台词写成了独立的 "Text"/"text" JSON 键，把它拼回目标字段末尾的 `Text: ...` */
+function appendSeparateTextField(base: string, extraText: unknown): string {
+  const extra = safeString(extraText);
+  if (!extra) return base;
+  if (/(?:^|[\s,，])Text\s*[:：]/i.test(base)) return base;
+  return base ? `${base} Text: ${extra}` : `Text: ${extra}`;
+}
+
+function normalizeComicPageTexts(pageData: ComicPageData): void {
+  if (pageData.page) {
+    const pageExtra = pageData.page.Text ?? pageData.page.text;
+    if (pageExtra) {
+      pageData.page.non_character = appendSeparateTextField(
+        safeString(pageData.page.non_character),
+        pageExtra,
+      );
+    }
+  }
+  if (!Array.isArray(pageData.panels)) return;
+  for (const panel of pageData.panels) {
+    if (!panel || typeof panel !== 'object') continue;
+    const panelExtra = panel.Text ?? panel.text;
+    if (panelExtra) {
+      panel.non_character = appendSeparateTextField(safeString(panel.non_character), panelExtra);
+    }
+    if (!Array.isArray(panel.characters)) continue;
+    for (const c of panel.characters) {
+      if (!c || typeof c !== 'object') continue;
+      const charExtra = c.Text ?? c.text;
+      if (charExtra) {
+        c.positive = appendSeparateTextField(safeString(c.positive), charExtra);
+      }
+    }
+  }
+}
+
 /**
  * 从 panels 中提取所有出场人物转换为 ImageCharacterPrompt 列表
  */
@@ -196,8 +239,8 @@ function extractCharactersFromPanels(panels: ComicPanel[]): ImageCharacterPrompt
     if (!panel || !Array.isArray(panel.characters)) continue;
     for (const c of panel.characters) {
       if (!c || typeof c !== 'object') continue;
-      const name = safeString(c.character_id) || 'Character';
-      const tag = safeString(c.positive);
+      const name = safeString(c.name) || safeString(c.character_id) || 'Character';
+      const tag = appendSeparateTextField(safeString(c.positive), c.Text ?? c.text);
       if (tag) {
         characters.push({
           name,
@@ -241,6 +284,7 @@ export function parseComicPlan(
 
   for (let i = 0; i < pages.length; i++) {
     const pageData = pages[i];
+    normalizeComicPageTexts(pageData);
     const { position, sourceLine } = resolvePagePosition(
       pageData.page.position,
       i,
