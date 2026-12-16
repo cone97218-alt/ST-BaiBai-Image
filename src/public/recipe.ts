@@ -434,10 +434,13 @@ export async function generateFromRecipe(
     `${targetLabel}（${hasText ? '留声' : '画卷'}）`,
   );
 
+  // 最低页数已写进提示词让 AI 尽量凑够；解析侧只要 >= 1 页就直接保留，
+  // 避免 AI 辛辛苦苦写了 6/7 页却因少于下限 8 页被整批丢弃重跑浪费 token。
+  const hardMin = minPages > 0 ? 1 : 0;
   const parse = (raw: string): ImagePlan =>
     isComic
-      ? parseComicPlan(raw, target.prepared.segments, minPages, maxPages)
-      : parseImagePlan(raw, target.prepared.segments, minPages, maxPages);
+      ? parseComicPlan(raw, target.prepared.segments, hardMin, maxPages)
+      : parseImagePlan(raw, target.prepared.segments, hardMin, maxPages);
 
   const overrideChannel = resolveCustomChannel(request.customChannel);
   // 给了 plan 就跳过 LLM：续画/失败重来时不再消耗一次分镜生成。

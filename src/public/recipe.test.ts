@@ -227,7 +227,7 @@ describe('画卷公开接口', () => {
       anchorFloor: 0,
     });
 
-    expect(parseImagePlan).toHaveBeenCalledWith(expect.any(String), expect.any(Array), 2, 2);
+    expect(parseImagePlan).toHaveBeenCalledWith(expect.any(String), expect.any(Array), 1, 2);
     expect(result.pages).toHaveLength(2);
     expect(result.pages[0].position).toBe('P1');
     expect(result.plan?.pages[0].position).toBe('P1');
