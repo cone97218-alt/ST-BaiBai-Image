@@ -755,7 +755,7 @@ function defaults(): ImageSettings {
       temperature: 1.0,
       maxTokens: 65535,
       timeoutSec: 180,
-      stream: false,
+      stream: true,
       reasoningEffort: '',
       excludeParams: [],
     },
@@ -1401,16 +1401,29 @@ function normalize(raw: unknown): ImageSettings {
   const ra = (r.assignments ?? {}) as Partial<{ tagGen: string }>;
   merged.assignments = { tagGen: typeof ra.tagGen === 'string' ? ra.tagGen : '' };
   const rsp = (r.stApiParams ?? {}) as Partial<StApiGenParams>;
+  // 存量迁移：若老配置还没保存过 stApiParams，但旧 channels 里有原指派渠道的参数，则自动继承过来，
+  // 避免切换 ST-API 后把用户原本调好的 stream / excludeParams / reasoningEffort / timeoutSec 全部重置。
+  const legacyCh = !r.stApiParams && Array.isArray(merged.channels)
+    ? (merged.channels.find(c => c.id === merged.assignments.tagGen) ?? merged.channels[0] ?? null)
+    : null;
   merged.stApiParams = {
     model: typeof rsp.model === 'string' ? rsp.model : d.stApiParams.model,
-    temperature: typeof rsp.temperature === 'number' && Number.isFinite(rsp.temperature) ? rsp.temperature : d.stApiParams.temperature,
-    maxTokens: typeof rsp.maxTokens === 'number' && Number.isFinite(rsp.maxTokens) ? rsp.maxTokens : d.stApiParams.maxTokens,
-    timeoutSec: typeof rsp.timeoutSec === 'number' && Number.isFinite(rsp.timeoutSec) && rsp.timeoutSec > 0 ? Math.floor(rsp.timeoutSec) : d.stApiParams.timeoutSec,
-    stream: typeof rsp.stream === 'boolean' ? rsp.stream : d.stApiParams.stream,
-    reasoningEffort: typeof rsp.reasoningEffort === 'string' ? rsp.reasoningEffort.trim() : d.stApiParams.reasoningEffort,
+    temperature: typeof rsp.temperature === 'number' && Number.isFinite(rsp.temperature)
+      ? rsp.temperature
+      : (legacyCh?.temperature ?? d.stApiParams.temperature),
+    maxTokens: typeof rsp.maxTokens === 'number' && Number.isFinite(rsp.maxTokens)
+      ? rsp.maxTokens
+      : (legacyCh?.maxTokens ?? d.stApiParams.maxTokens),
+    timeoutSec: typeof rsp.timeoutSec === 'number' && Number.isFinite(rsp.timeoutSec) && rsp.timeoutSec > 0
+      ? Math.floor(rsp.timeoutSec)
+      : (legacyCh?.timeoutSec ?? d.stApiParams.timeoutSec),
+    stream: typeof rsp.stream === 'boolean' ? rsp.stream : (legacyCh ? legacyCh.stream : d.stApiParams.stream),
+    reasoningEffort: typeof rsp.reasoningEffort === 'string'
+      ? rsp.reasoningEffort.trim()
+      : (legacyCh?.reasoningEffort ?? d.stApiParams.reasoningEffort),
     excludeParams: Array.isArray(rsp.excludeParams)
       ? rsp.excludeParams.filter((x): x is string => typeof x === 'string')
-      : d.stApiParams.excludeParams,
+      : (legacyCh?.excludeParams ? [...legacyCh.excludeParams] : d.stApiParams.excludeParams),
   };
   const rt = (r.autoTag ?? {}) as Partial<AutoTagSettings>;
   // 存量配置只有 maxImages:缺少 minImages 时回落 0,完整保留「没好画面可以不出图」的旧行为。
