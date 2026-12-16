@@ -281,11 +281,15 @@ async function requestCompletionAtUrl(
 
       // 流式:按 SSE 增量拼接;非流式:直接解析 JSON。
       if (stream) {
-        const streamed = await readSseContent(resp);
-        if (!streamed) throw new ApiError('副 API 返回空内容');
+        const streamed = await readSseContentWithReasoning(resp);
+        if (!streamed.content) throw new ApiError('副 API 返回空内容');
         // 流式无 usage:ST 构造上游请求体是字段白名单,不含 stream_options,
         // 没法让上游在末尾回 usage chunk。只能事后本地估算。
-        return { content: streamed, usage: { prompt: null, completion: null } };
+        return {
+          content: streamed.content,
+          reasoning: streamed.reasoning,
+          usage: { prompt: null, completion: null },
+        };
       }
 
       const data = await resp.json();
@@ -293,14 +297,31 @@ async function requestCompletionAtUrl(
         throw new ApiError(data.error.message || '副 API 返回错误');
       }
 
-      const parsed = extractContent(data);
-      if (!parsed) throw new ApiError('副 API 返回空内容');
+      const parsed = extractContentWithReasoning(data);
+      if (!parsed.content) throw new ApiError('副 API 返回空内容');
       // ST 代理非流式分支是 response.send(json) 原样透传,故 usage 是上游真值。
-      return { content: parsed, usage: readUsage(data) };
+      return { content: parsed.content, reasoning: parsed.reasoning, usage: readUsage(data) };
     });
 
-    // 验收在记历史之前:验收不过 → 落进 catch 记失败,不给「HTTP 成功」的假象
-    opts.validate?.(result.content);
+    // 验收在记历史之前:验收不过 → 落进 catch 记失败,不给「HTTP 成功」的假象。
+    // 针对 DeepSeek 等推理模型把正式输出写进 reasoning_content、而 content 只剩只言片语的情况，
+    // 优先验 content，不通过时再尝试从 reasoning_content 捞出合法结果。
+    if (opts.validate) {
+      try {
+        opts.validate(result.content);
+      } catch (primaryError) {
+        if (result.reasoning && result.reasoning !== result.content) {
+          try {
+            opts.validate(result.reasoning);
+            result.content = result.reasoning;
+          } catch {
+            throw primaryError;
+          }
+        } else {
+          throw primaryError;
+        }
+      }
+    }
 
     if (historyId !== null) {
       const hasReal = result.usage.prompt !== null;
@@ -331,12 +352,12 @@ async function requestCompletionAtUrl(
  * 推理模型的思维链增量(delta.reasoning 等)单独缓冲:只有 content 全空时才回退用它,
  * 避免在 content 正常时把思维链混进正文。
  */
-export async function readSseContent(resp: Response): Promise<string> {
+async function readSseContentWithReasoning(resp: Response): Promise<{ content: string; reasoning: string }> {
   const reader = resp.body?.getReader();
   if (!reader) {
     // 无法流式读取(理论上不会):退回当作整体 JSON 处理
     const data = await resp.json().catch(() => null);
-    return data ? extractContent(data) : '';
+    return data ? extractContentWithReasoning(data) : { content: '', reasoning: '' };
   }
   const decoder = new TextDecoder();
   let buf = '';
@@ -370,7 +391,16 @@ export async function readSseContent(resp: Response): Promise<string> {
       }
     }
   }
-  return out.trim() || reasoningOut.trim();
+  const trimmedOut = out.trim();
+  const trimmedReasoning = reasoningOut.trim();
+  return {
+    content: trimmedOut || trimmedReasoning,
+    reasoning: trimmedReasoning,
+  };
+}
+
+export async function readSseContent(resp: Response): Promise<string> {
+  return (await readSseContentWithReasoning(resp)).content;
 }
 
 /** 把可能是 string / content-parts 数组 / 其他类型的值转成文本;非字符串成分一律丢弃。 */
@@ -397,14 +427,22 @@ function textOf(value: unknown): string {
  * reasoning / reasoning_content / thinking 而 content 为空——标准链全空时回退取之,
  * 混入的思维链由 parseImagePlan 的 JSON 块扫描自然剔除。
  */
-export function extractContent(data: any): string {
+function extractContentWithReasoning(data: any): { content: string; reasoning: string } {
   const msg = data?.choices?.[0]?.message;
-  const content =
-    textOf(msg?.content) || textOf(data?.choices?.[0]?.text) || textOf(data?.content);
-  if (content.trim()) return content.trim();
-  return (
+  const content = (
+    textOf(msg?.content) || textOf(data?.choices?.[0]?.text) || textOf(data?.content)
+  ).trim();
+  const reasoning = (
     textOf(msg?.reasoning) || textOf(msg?.reasoning_content) || textOf(msg?.thinking)
   ).trim();
+  return {
+    content: content || reasoning,
+    reasoning,
+  };
+}
+
+export function extractContent(data: any): string {
+  return extractContentWithReasoning(data).content;
 }
 
 /* ============ 跟随主 API(主界面当前在用的 API 设置) ============ */

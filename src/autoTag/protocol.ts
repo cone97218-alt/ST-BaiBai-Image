@@ -87,19 +87,18 @@ function sourceLines(source: string): SourceLine[] {
   return lines;
 }
 
-function jsonObjects(raw: string): string[] {
-  const cleaned = raw.replace(/<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+function jsonObjectsFromText(text: string): string[] {
   const candidates: string[] = [];
-  for (const match of cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) candidates.push(match[1].trim());
-  candidates.push(cleaned);
+  for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) candidates.push(match[1].trim());
+  candidates.push(text);
 
-  for (let start = 0; start < cleaned.length; start += 1) {
-    if (cleaned[start] !== '{') continue;
+  for (let start = 0; start < text.length; start += 1) {
+    if (text[start] !== '{') continue;
     let depth = 0;
     let quoted = false;
     let escaped = false;
-    for (let index = start; index < cleaned.length; index += 1) {
-      const char = cleaned[index];
+    for (let index = start; index < text.length; index += 1) {
+      const char = text[index];
       if (quoted) {
         if (escaped) escaped = false;
         else if (char === '\\') escaped = true;
@@ -109,7 +108,7 @@ function jsonObjects(raw: string): string[] {
       if (char === '"') quoted = true;
       else if (char === '{') depth += 1;
       else if (char === '}' && --depth === 0) {
-        candidates.push(cleaned.slice(start, index + 1));
+        candidates.push(text.slice(start, index + 1));
         break;
       }
     }
@@ -118,14 +117,19 @@ function jsonObjects(raw: string): string[] {
 }
 
 function parseObject(raw: string): Record<string, unknown> {
-  for (const candidate of jsonObjects(raw)) {
-    try {
-      const value: unknown = JSON.parse(candidate);
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, unknown>;
+  const cleaned = raw.replace(/<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+  // 优先解析思维链外的正文；若 DeepSeek 等推理模型把正式 JSON 写进了 <think> 里，再从原文兜底捞出。
+  const sources = cleaned !== raw.trim() ? [cleaned, raw] : [cleaned];
+  for (const source of sources) {
+    for (const candidate of jsonObjectsFromText(source)) {
+      try {
+        const value: unknown = JSON.parse(candidate);
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          return value as Record<string, unknown>;
+        }
+      } catch {
+        // 尝试下一个候选 JSON 块。
       }
-    } catch {
-      // 尝试下一个候选 JSON 块。
     }
   }
   throw new Error('AI 没有返回可解析的 JSON 对象');

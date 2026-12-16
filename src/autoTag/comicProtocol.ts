@@ -64,15 +64,12 @@ function cleanMarkdownFences(text: string): string {
   return match ? match[1].trim() : text.trim();
 }
 
-/** 从文本中找出所有合法的 nai5-comic JSON 对象 */
-function extractComicJsonCandidates(raw: string): ComicPageData[] {
-  // 1. 剥离 <thinking> 块
-  const withoutThinking = raw.replace(/<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
-
+/** 从一段文本中按优先级提取合法的 nai5-comic JSON 对象 */
+function extractComicFromText(text: string): ComicPageData[] {
   const candidates: ComicPageData[] = [];
 
-  // 2. 优先匹配 <image>...</image> 标签内部内容
-  const imageTagMatches = [...withoutThinking.matchAll(/<image>([\s\S]*?)<\/image>/gi)];
+  // 1. 优先匹配 <image>...</image> 标签内部内容
+  const imageTagMatches = [...text.matchAll(/<image>([\s\S]*?)<\/image>/gi)];
   for (const m of imageTagMatches) {
     const cleaned = cleanMarkdownFences(m[1]);
     try {
@@ -89,8 +86,8 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
     return candidates;
   }
 
-  // 3. 回落：尝试匹配 markdown 代码块
-  for (const m of withoutThinking.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+  // 2. 回落：尝试匹配 markdown 代码块
+  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
     try {
       const parsed = JSON.parse(m[1].trim()) as unknown;
       if (isComicPageData(parsed)) {
@@ -105,9 +102,9 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
     return candidates;
   }
 
-  // 4. 回落：直接解析整段文本
+  // 3. 回落：直接解析整段文本
   try {
-    const parsed = JSON.parse(withoutThinking) as unknown;
+    const parsed = JSON.parse(text) as unknown;
     if (isComicPageData(parsed)) {
       candidates.push(parsed);
     }
@@ -116,6 +113,14 @@ function extractComicJsonCandidates(raw: string): ComicPageData[] {
   }
 
   return candidates;
+}
+
+/** 从文本中找出所有合法的 nai5-comic JSON 对象：优先正文，找不到时再从 <think>/<thinking> 里兜底捞出 */
+function extractComicJsonCandidates(raw: string): ComicPageData[] {
+  const withoutThinking = raw.replace(/<think(?:ing)?\b[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+  const primary = extractComicFromText(withoutThinking);
+  if (primary.length > 0) return primary;
+  return withoutThinking !== raw.trim() ? extractComicFromText(raw) : [];
 }
 
 function safeString(value: unknown): string {
