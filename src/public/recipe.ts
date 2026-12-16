@@ -395,6 +395,8 @@ export async function generateFromRecipe(
   const optionsForPrompt = {
     ...settings.autoTag,
     activePresetId: preset.id,
+    // 清掉 activePresetMap，避免 resolveActivePromptPreset 优先命中柏宝绘当前选中的预设而忽略画卷绑定的 presetId。
+    activePresetMap: undefined,
     comicMode: isComic,
     minImages: minPages,
     maxImages: maxPages,
