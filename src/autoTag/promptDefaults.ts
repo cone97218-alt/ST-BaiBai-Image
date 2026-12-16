@@ -632,8 +632,8 @@ export const COMIC_OUTPUT_SYNTAX = `[OUTPUT-SYNTAX-SPEC]
   "panels": [
     {
       "id": "P1",
-      "description": "本格构图机位、在页面的位置与相对大小、环境及非人物视觉演出",
-      "non_character": "可选：本格非人物文字（SFX: 擬音, 吹き出しなし 或 ナレーション枠）与末尾 Text:",
+      "description": "必须用英文写本格构图机位、在页面的位置与相对大小、环境及非人物视觉演出（例如 top-right small panel, smartphone screen close-up, vibration ripples）；禁止写中文大纲或｜分隔笔记",
+      "non_character": "可选：必须用英文写本格非人物文字样式（如 text overlay on phone screen, horizontal text, SFX），需要上画的原文放在末尾 Text:",
       "characters": [
         {
           "character_id": "C1",
@@ -649,6 +649,7 @@ export const COMIC_OUTPUT_SYNTAX = `[OUTPUT-SYNTAX-SPEC]
 1. page.base 负责整页大局：去重人数词（如 2girls, 1boy 1girl 等，单格也只写在此处）、漫画页面词（comic, 複数コマの漫画ページ 或 splash page, 単一コマ）与整体画格布局描述。
 2. 画格编号与读序：panels 数组按日漫读序（右開き・右綴じ）依次递增（P1, P2...）。每格必须有 characters 数组，无可见人物写 []。
 3. 文字与 Text: 契约：
+   - page.base、page.non_character、panels[].description、panels[].non_character 与 characters[].positive 在 Text: 之前的部分一律使用英文视觉词（或 NAI 熟知的日漫介质词），严禁写中文分镜笔记或｜分隔符；
    - 气泡类型、朝向与 Layout（縦書き/横書き）写在 Text: 之前的视觉部分；
    - 台词原文紧跟在末尾 Text:，Text: 后直接跟文本，禁止外包引号括号，严禁在 Text: 后追加视觉标签；
    - 同格同一人物多句对白仅保留一个人物槽，在 positive 描述气泡组与位置，末尾单个 Text: 内原句用空行分隔。

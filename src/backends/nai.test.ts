@@ -591,6 +591,42 @@ describe('buildNaiParameters', () => {
     expect(v4Neg.caption.char_captions[0].char_caption).toBe('long hair');
     expect(v4Neg.caption.char_captions[1].char_caption).toBe('short');
   });
+
+  it('includes panel description and non_character visuals before trailing Text: in base_caption', () => {
+    const p = buildNaiParameters(nai({ model: 'nai-diffusion-4-5-full' }), {
+      prompt: 'comic, multiple panels',
+      comic: {
+        format: 'nai5-comic',
+        page: {
+          base: 'comic, multiple panels',
+          non_character: 'narration box Text: 序幕',
+        },
+        panels: [
+          {
+            id: 'P1',
+            description: 'top-right small panel, smartphone screen close-up',
+            non_character: 'text overlay on phone screen Text: 莲司（来电）',
+            characters: [],
+          },
+          {
+            id: 'P2',
+            description: 'bottom panel, dim bedroom',
+            characters: [],
+          },
+        ],
+      },
+      seed: 7,
+    });
+
+    const v4Prompt = p.v4_prompt as { caption: { base_caption: string } };
+    const base = v4Prompt.caption.base_caption;
+    const textPos = base.indexOf('Text:');
+    expect(textPos).toBeGreaterThan(0);
+    expect(base.slice(0, textPos)).toContain('top-right small panel, smartphone screen close-up');
+    expect(base.slice(0, textPos)).toContain('text overlay on phone screen');
+    expect(base.slice(0, textPos)).toContain('bottom panel, dim bedroom');
+    expect(base.slice(textPos)).toBe('Text: 序幕\n莲司（来电）');
+  });
 });
 
 describe('skipCfgAboveSigma', () => {

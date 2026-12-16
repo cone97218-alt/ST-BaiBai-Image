@@ -380,6 +380,45 @@ export function fullNegativePrompt(nai: NaiSettings): string {
  * 构造 parameters。v4 系模型带 v4_prompt/v4_negative_prompt 结构;NAI3 不带。
  * vibe 不在此叠加(见 applyVibes),保持「一次生成 = build + applyVibes」两步。
  */
+function splitComicTextSuffix(raw: string | undefined): { visual: string; texts: string[] } {
+  const source = String(raw ?? '').trim();
+  if (!source) return { visual: '', texts: [] };
+  const match = /(?:^|[\s,，])Text\s*[:：]\s*/i.exec(source);
+  if (!match) return { visual: source, texts: [] };
+  const visual = source.slice(0, match.index).replace(/[,，\s]+$/, '').trim();
+  const textBody = source.slice(match.index + match[0].length).trim();
+  return { visual, texts: textBody ? [textBody] : [] };
+}
+
+/**
+ * 把漫画的整页与分格非人物描述安全拼进 base_caption：
+ * 所有画面描述（page.base / page.non_character 画面 / 各格 description 与 non_character 画面）
+ * 一律放在前面，任何非人物 Text: 台词统一收在末尾，防止画面描述落进 Text: 后面被画进气泡。
+ */
+function buildComicBaseCaption(basePrompt: string, comic?: ComicPageData): string {
+  if (!comic || !Array.isArray(comic.panels) || !comic.panels.length) return basePrompt;
+  const visuals: string[] = [basePrompt.trim()].filter(Boolean);
+  const texts: string[] = [];
+
+  const pageNonChar = splitComicTextSuffix(comic.page?.non_character);
+  if (pageNonChar.visual) visuals.push(pageNonChar.visual);
+  texts.push(...pageNonChar.texts);
+
+  for (const panel of comic.panels) {
+    if (!panel || typeof panel !== 'object') continue;
+    const desc = splitComicTextSuffix(panel.description);
+    if (desc.visual) visuals.push(desc.visual);
+    texts.push(...desc.texts);
+    const nonChar = splitComicTextSuffix(panel.non_character);
+    if (nonChar.visual) visuals.push(nonChar.visual);
+    texts.push(...nonChar.texts);
+  }
+
+  const visualPart = visuals.join(', ');
+  if (!texts.length) return visualPart;
+  return `${visualPart} Text: ${texts.join('\n')}`;
+}
+
 export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues): JsonObject {
   // 显式尺寸优先；否则按方向取用户配的那一格，没填回落竖屏默认。
   const explicit =
@@ -388,7 +427,8 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
   const { width, height } = explicit ?? parseResolution(pickSize(nai, orientation) || '832×1216');
   // 显式传入 > 面板固定种子 > 随机
   const seed = values.seed ?? (nai.seed > 0 ? nai.seed : naiRandomSeed());
-  const prompt = fullPositivePrompt(nai, values.prompt, values.nl);
+  const basePrompt = fullPositivePrompt(nai, values.prompt, values.nl);
+  const prompt = buildComicBaseCaption(basePrompt, values.comic);
   const negative = fullNegativePrompt(nai);
   const skipCfg = skipCfgAboveSigma(width, height, nai.model, nai.varietyBoost);
   const sampler = isNai5(nai.model) && !NAI_V5_SAMPLERS.has(nai.sampler) ? 'k_euler_ancestral' : nai.sampler;
