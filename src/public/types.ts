@@ -357,6 +357,14 @@ export interface PublicTextPromptPresetDetail extends PublicTextPromptPreset {
   entries: PublicTextPromptEntry[];
 }
 
+/** 第三方临时覆盖 LLM 渠道（例如相册接入 ST-API 里的某条配置）。 */
+export interface PublicCustomChannel {
+  url: string;
+  key?: string;
+  model: string;
+  name?: string;
+}
+
 export interface PublicGenerateTextRequest {
   /** 文字预设 id，必须是 listTextPresets() 返回的之一。 */
   presetId: string;
@@ -373,6 +381,8 @@ export interface PublicGenerateTextRequest {
   };
   /** 'sub' = 柏宝绘副 API（默认）；'main' = 酒馆主 API（generateRaw）。 */
   channel?: 'sub' | 'main';
+  /** 可选：临时覆盖副 API 渠道（例如来自 ST-API）；给了它就不再要求柏宝绘已指派副 API。 */
+  customChannel?: PublicCustomChannel;
 }
 
 export interface PublicGenerateTextResult {
@@ -470,6 +480,8 @@ export interface PublicRecipeRequest {
   note?: string;
   /** 默认 true。 */
   save?: boolean;
+  /** 可选：临时覆盖本次写 tag / 分镜用的 LLM 渠道（例如来自 ST-API）。 */
+  customChannel?: PublicCustomChannel;
 }
 
 export interface PublicRecipeResult {

@@ -26,7 +26,7 @@ import {
   upsertCharTag,
   type CharTagAutoOp,
 } from '@/state/charTags';
-import { getTagGenChannel, settings } from '@/state/settings';
+import { getTagGenChannel, newChannel, settings, type ApiChannel } from '@/state/settings';
 import { BUILTIN_PROMPT_PRESETS } from '@/autoTag/promptPresets';
 import { PLUGIN_VERSION } from '@/version';
 import { toPublicError, publicError } from './api';
@@ -34,6 +34,7 @@ import {
   PUBLIC_API_VERSION,
   type GenerateOptions,
   type PublicArtistPreset,
+  type PublicCustomChannel,
   type PublicPromptPreset,
   type PublicRecipePage,
   type PublicRecipePlan,
@@ -202,15 +203,33 @@ function buildTargetFromText(
   };
 }
 
+function resolveCustomChannel(raw?: PublicCustomChannel): ApiChannel | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  const model = typeof raw.model === 'string' ? raw.model.trim() : '';
+  if (!url || !model) return null;
+  const base = getTagGenChannel() ?? newChannel();
+  return {
+    ...base,
+    id: 'stapi_override',
+    name: (typeof raw.name === 'string' && raw.name.trim()) || 'ST-API',
+    url,
+    key: typeof raw.key === 'string' ? raw.key.trim() : '',
+    model,
+  };
+}
+
 interface ParsedPlan {
   plan: ImagePlan;
-}async function writePlan(
+}
+async function writePlan(
   messages: Parameters<typeof requestCompletion>[1],
   signal: AbortSignal | undefined,
   source: string,
   parse: (raw: string) => ImagePlan,
+  overrideChannel?: ApiChannel | null,
 ): Promise<ImagePlan> {
-  const channel = getTagGenChannel();
+  const channel = overrideChannel ?? getTagGenChannel();
   const retries = Math.max(0, Math.floor(Number(settings.autoTag.retryCount) || 0));
   let lastError = '';
 
@@ -425,6 +444,7 @@ export async function generateFromRecipe(
       ? parseComicPlan(raw, target.prepared.segments, minPages, maxPages)
       : parseImagePlan(raw, target.prepared.segments, minPages, maxPages);
 
+  const overrideChannel = resolveCustomChannel(request.customChannel);
   // 给了 plan 就跳过 LLM：续画/失败重来时不再消耗一次分镜生成。
   const resumed = request.plan ? planFromPublic(request.plan) : null;
   const plan =
@@ -434,6 +454,7 @@ export async function generateFromRecipe(
       signal,
       `画卷（${targetLabel}）`,
       parse,
+      overrideChannel,
     ));
   throwIfAborted(signal);
 

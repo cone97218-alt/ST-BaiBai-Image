@@ -8,13 +8,14 @@ import {
   resolveActiveTextPreset,
   type TextPromptPreset,
 } from '@/autoTag/textPresets';
-import { getTagGenChannel, settings } from '@/state/settings';
+import { getTagGenChannel, newChannel, settings, type ApiChannel } from '@/state/settings';
 import type { PromptEntry } from '@/autoTag/promptPresets';
 import { getContext } from '@/st/context';
 import { PLUGIN_VERSION } from '@/version';
 import { publicError, toPublicError } from './api';
 import {
   PUBLIC_API_VERSION,
+  type PublicCustomChannel,
   type PublicGenerateTextRequest,
   type PublicGenerateTextResult,
   type PublicTextPromptEntry,
@@ -151,6 +152,22 @@ export function resetTextPreset(id: string): PublicTextPromptPresetDetail | null
   return toDetail(restored, settings.textGen.activePresetId);
 }
 
+function resolveCustomChannel(raw?: PublicCustomChannel): ApiChannel | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  const model = typeof raw.model === 'string' ? raw.model.trim() : '';
+  if (!url || !model) return null;
+  const base = getTagGenChannel() ?? newChannel();
+  return {
+    ...base,
+    id: 'stapi_override',
+    name: (typeof raw.name === 'string' && raw.name.trim()) || 'ST-API',
+    url,
+    key: typeof raw.key === 'string' ? raw.key.trim() : '',
+    model,
+  };
+}
+
 export async function generateText(
   request: PublicGenerateTextRequest,
   options: { signal?: AbortSignal } = {},
@@ -171,12 +188,13 @@ export async function generateText(
   const channel: 'sub' | 'main' = request.channel === 'main' ? 'main' : 'sub';
 
   // 先验渠道再拼上下文：没配副 API 时不该先扫一遍世界书/角色卡才发现用不了。
-  const sub = channel === 'sub' ? getTagGenChannel() : null;
+  const customSub = channel === 'sub' ? resolveCustomChannel(request.customChannel) : null;
+  const sub = channel === 'sub' ? (customSub ?? getTagGenChannel()) : null;
   if (channel === 'sub') {
     if (!sub) {
       throw publicError(
         'not_configured',
-        '还没有指派副 API 渠道：请到柏宝绘设置 → 副 API 里配置一条并指派给「生成 tag」',
+        '还没有指派副 API 渠道：请到柏宝绘设置 → 副 API 里配置一条并指派给「生成 tag」，或在相册设置里选用 ST-API 配置',
       );
     }
     if (!sub.url?.trim() || !sub.model?.trim()) {
@@ -210,7 +228,7 @@ export async function generateText(
 
     const text = await requestCompletion(sub!, built.messages, {
       signal: options.signal,
-      source: '留声文稿（柏宝绘副 API）',
+      source: customSub ? `留声文稿（ST-API · ${sub!.name}）` : '留声文稿（柏宝绘副 API）',
     });
     return {
       apiVersion: PUBLIC_API_VERSION,
