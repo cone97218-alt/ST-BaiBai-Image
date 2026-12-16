@@ -31,6 +31,15 @@ import { computed, onMounted, ref } from 'vue';
  */
 
 const FOLDER_PREFIX = '柏宝绘_';
+/** 画卷与留声属于相册独立作品目录，不在柏宝绘本体图库里混成角色分组。 */
+const HIDDEN_EXTERNAL_PREFIXES = [`${FOLDER_PREFIX}画卷_`, `${FOLDER_PREFIX}留声_`];
+const HIDDEN_EXTERNAL_EXACT = new Set([ARTIST_PREVIEW_FOLDER, `${FOLDER_PREFIX}画卷`, `${FOLDER_PREFIX}留声`]);
+
+function isVisibleGalleryFolder(folder: string): boolean {
+  if (!folder.startsWith(FOLDER_PREFIX)) return false;
+  if (HIDDEN_EXTERNAL_EXACT.has(folder)) return false;
+  return !HIDDEN_EXTERNAL_PREFIXES.some(prefix => folder.startsWith(prefix));
+}
 /** 展开后先渲染一批,每次再追加一批,不一次铺开整个目录。 */
 const PREVIEW_COUNT = 24;
 /**
@@ -149,9 +158,7 @@ async function load(): Promise<void> {
   try {
     // 只列 /folders 报上来的目录:/api/images/list 对不存在的目录会 mkdir,
     // 凭空猜名字会在 user/images 下攒出空文件夹。
-    const folders = (await listUserImageFolders()).filter(
-      folder => folder.startsWith(FOLDER_PREFIX) && folder !== ARTIST_PREVIEW_FOLDER,
-    );
+    const folders = (await listUserImageFolders()).filter(isVisibleGalleryFolder);
     const settled = await Promise.allSettled(
       folders.map(async folder => ({ folder, files: await listUserImages(folder) })),
     );
