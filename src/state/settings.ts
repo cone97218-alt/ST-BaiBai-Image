@@ -857,14 +857,18 @@ export function listStApiProfiles(): StApiProfile[] {
   return out;
 }
 
-/** 「生成 tag」当前使用的 ST-API 渠道（只读 ST-API；未指派或已删则回落第一条可用渠道）。 */
+/** 「生成 tag」当前使用的 ST-API 渠道（优先读取 ST-API「拓展」路由，其次本页设置，最后回落首条渠道）。 */
 export function getTagGenChannel(): ApiChannel | null {
   const profiles = listStApiProfiles();
   if (!profiles.length) return null;
-  const id = settings.assignments.tagGen.trim();
+  const ctx = getContext() as { extensionSettings?: Record<string, any> } | null;
+  const route = ctx?.extensionSettings?.apiVault?.extensionRoutes?.['baibai-image'];
+  const routePid = typeof route?.profileId === 'string' ? route.profileId.trim() : '';
+  const routeModel = typeof route?.model === 'string' ? route.model.trim() : '';
+  const id = routePid || settings.assignments.tagGen.trim();
   const profile = (id ? profiles.find(p => p.id === id) : undefined) ?? profiles[0];
   const sp = settings.stApiParams;
-  const model = sp.model.trim() || profile.model || profile.models[0] || '';
+  const model = routeModel || sp.model.trim() || profile.model || profile.models[0] || '';
   return {
     id: profile.id,
     name: profile.name,
