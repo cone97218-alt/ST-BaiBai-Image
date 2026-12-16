@@ -294,26 +294,37 @@ export function formatPromptText(
     ? content.comic.panels
     : null;
   if (comicPanels && comicPanels.length > 0) {
+    const mergeText = (base: string | undefined, extra: unknown): string => {
+      const cleanBase = String(base ?? '').trim();
+      const cleanExtra = typeof extra === 'string' ? extra.trim() : '';
+      if (!cleanExtra || /(?:^|[\s,，])Text\s*[:：]/i.test(cleanBase)) return cleanBase;
+      return cleanBase ? `${cleanBase} Text: ${cleanExtra}` : `Text: ${cleanExtra}`;
+    };
     const panelBlocks = comicPanels.map((panel, index) => {
       const title = `[${panel.id || `P${index + 1}`}]`;
       const chars = Array.isArray(panel.characters)
         ? panel.characters.map(character =>
             [
               `角色: ${character.character_id || 'Character'}`,
-              character.positive,
+              mergeText(character.positive, character.Text ?? character.text),
               character.negative ? `Negative: ${character.negative}` : '',
             ]
               .filter(Boolean)
               .join('\n'),
           )
         : [];
-      return [title, panel.description, panel.non_character, ...chars]
+      return [
+        title,
+        panel.description,
+        mergeText(panel.non_character, panel.Text ?? panel.text),
+        ...chars,
+      ]
         .filter(Boolean)
         .join('\n');
     });
     return [
       content.tag,
-      content.nl,
+      mergeText(content.nl, content.comic?.page?.Text ?? content.comic?.page?.text),
       ...panelBlocks,
       content.negative ? `Negative: ${content.negative}` : '',
     ]
