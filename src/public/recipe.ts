@@ -1,4 +1,4 @@
-import { requestCompletion, requestViaMainApi } from '@/api/client';
+import { requestCompletion } from '@/api/client';
 import { readBookMemory } from '@/autoTag/bookMemory';
 import { applyPositionedCharRefs, planChangeOps, resolveCharAnchors } from '@/autoTag/charAnchors';
 import { prepareTargetText, type PreparedTargetText, type TargetSegment } from '@/autoTag/clean';
@@ -240,19 +240,14 @@ async function writePlan(
       const validate = (raw: string) => {
         box.plan = parse(raw);
       };
-      if (channel) {
-        await requestCompletion(channel, messages, {
-          signal,
-          source: retries > 0 ? `${source} · 第 ${attempt + 1} 次` : source,
-          validate,
-        });
-      } else {
-        await requestViaMainApi(messages, {
-          signal,
-          source: retries > 0 ? `${source} · 第 ${attempt + 1} 次` : source,
-          validate,
-        });
+      if (!channel) {
+        throw new Error('未检测到可用的 ST-API 渠道，请先在 ST-API 中添加渠道');
       }
+      await requestCompletion(channel, messages, {
+        signal,
+        source: retries > 0 ? `${source} · 第 ${attempt + 1} 次` : source,
+        validate,
+      });
       return box.plan;
     } catch (error) {
       throwIfAborted(signal);

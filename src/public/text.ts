@@ -1,4 +1,4 @@
-import { requestCompletion, requestViaMainApi } from '@/api/client';
+import { requestCompletion } from '@/api/client';
 import { buildTextMessages } from '@/autoTag/textPrompt';
 import {
   BUILTIN_TEXT_PRESETS,
@@ -185,21 +185,19 @@ export async function generateText(
   const context = getContext();
   if (!context) throw publicError('invalid_args', 'SillyTavern 还没就绪');
 
-  const channel: 'sub' | 'main' = request.channel === 'main' ? 'main' : 'sub';
+  const channel: 'sub' = 'sub';
 
-  // 先验渠道再拼上下文：没配副 API 时不该先扫一遍世界书/角色卡才发现用不了。
-  const customSub = channel === 'sub' ? resolveCustomChannel(request.customChannel) : null;
-  const sub = channel === 'sub' ? (customSub ?? getTagGenChannel()) : null;
-  if (channel === 'sub') {
-    if (!sub) {
-      throw publicError(
-        'not_configured',
-        '还没有指派副 API 渠道：请到柏宝绘设置 → 副 API 里配置一条并指派给「生成 tag」，或在相册设置里选用 ST-API 配置',
-      );
-    }
-    if (!sub.url?.trim() || !sub.model?.trim()) {
-      throw publicError('not_configured', `副 API 渠道「${sub.name || '未命名'}」还缺地址或模型`);
-    }
+  // 先验渠道再拼上下文：没配 ST-API 渠道时不该先扫一遍世界书/角色卡才发现用不了。
+  const customSub = resolveCustomChannel(request.customChannel);
+  const sub = customSub ?? getTagGenChannel();
+  if (!sub) {
+    throw publicError(
+      'not_configured',
+      '未检测到可用的 ST-API 渠道：请先在 ST-API 中添加渠道',
+    );
+  }
+  if (!sub.url?.trim() || !sub.model?.trim()) {
+    throw publicError('not_configured', `ST-API 渠道「${sub.name || '未命名'}」还缺地址或模型`);
   }
 
   try {
@@ -211,22 +209,7 @@ export async function generateText(
       contextMessages: request.context?.recentFloors,
     });
 
-    if (channel === 'main') {
-      const text = await requestViaMainApi(built.messages, {
-        signal: options.signal,
-        source: '留声文稿（酒馆主 API）',
-      });
-      return {
-        apiVersion: PUBLIC_API_VERSION,
-        pluginVersion: PLUGIN_VERSION,
-        text,
-        channel,
-        model: '',
-        presetId: preset.id,
-      };
-    }
-
-    const text = await requestCompletion(sub!, built.messages, {
+    const text = await requestCompletion(sub, built.messages, {
       signal: options.signal,
       source: customSub ? `留声文稿（ST-API · ${sub!.name}）` : '留声文稿（柏宝绘副 API）',
     });

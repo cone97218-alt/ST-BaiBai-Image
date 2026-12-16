@@ -1,4 +1,4 @@
-import { requestCompletion, requestViaMainApi, type ChatMsg } from '@/api/client';
+import { requestCompletion, type ChatMsg } from '@/api/client';
 import {
   getWorkflowPlaceholders,
   parseWorkflowTemplate,
@@ -306,8 +306,7 @@ export async function configureWorkflowWithAi(
     },
   ];
   const channel = getTagGenChannel();
-  const raw = channel
-    ? await requestCompletion(channel, messages, { signal, source: 'ComfyUI 工作流配置' })
-    : await requestViaMainApi(messages, { signal, source: 'ComfyUI 工作流配置' });
+  if (!channel) throw new Error('未检测到可用的 ST-API 渠道，请先在 ST-API 中添加渠道');
+  const raw = await requestCompletion(channel, messages, { signal, source: 'ComfyUI 工作流配置' });
   return applyWorkflowBindings(template, parseWorkflowBindings(raw));
 }

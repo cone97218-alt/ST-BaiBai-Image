@@ -9,13 +9,14 @@ import PromptManager from './PromptManager.vue';
 import {
   activePromptPreset,
   BACKENDS,
+  getTagGenChannel,
   IMAGE_DISPLAY_SIZES,
-  newChannel,
+  listStApiProfiles,
   sanitizeTagName,
   settings,
-  type ApiChannel,
   type BackendId,
   type ImageDisplaySize,
+  type StApiProfile,
 } from '@/state/settings';
 import { getContext } from '@/st/context';
 import {
@@ -79,30 +80,37 @@ const imageDisplaySel = computed<string>({
 });
 const IMAGE_DISPLAY_OPTIONS = IMAGE_DISPLAY_SIZES.map(o => ({ value: o.value, label: o.label }));
 
-// 副 API「生成 tag 使用」:空串 = 跟随主 API,其余为渠道 id。
-// 渠道增删改名要实时反映到选项里,故用 computed 而非静态常量。
-const tagGenSel = computed<string>({
-  get: () => settings.assignments.tagGen,
-  set: v => (settings.assignments.tagGen = v),
+// 副 API：只读读取 ST-API (apiVault) 渠道
+const stApiRev = ref(0);
+const stApiProfiles = computed<StApiProfile[]>(() => {
+  void stApiRev.value;
+  return listStApiProfiles();
 });
-const TAG_GEN_OPTIONS = computed(() => [
-  { value: '', label: '跟随主 API' },
-  ...settings.channels.map(c => ({ value: c.id, label: c.name || '未命名渠道' })),
-]);
-
-/* —— 渠道:列表只读展示,编辑/新建都在弹窗里进行,避免一长列表平铺误触。
-   渠道列表与柏宝书共享(见 state/settings.ts 的共享存储),任一端改动自动同步。 —— */
-// editingId:正在编辑的「已有渠道」id;新建时为 null。仅用于「完成」时定位写回目标。
-const editingId = ref<string | null>(null);
-// 编辑用「草稿副本」:v-model 全改在草稿上,只有点「完成」才写回 settings(避免每敲一字就触发存盘)。
-// 弹窗开关也以它为准:草稿存在 = 弹窗打开。
-const editingChannel = ref<ApiChannel | null>(null);
-// 深拷贝渠道(纯数据,JSON 即可),切断与 settings 真身的引用
-function cloneChannel(ch: ApiChannel): ApiChannel {
-  return JSON.parse(JSON.stringify(ch)) as ApiChannel;
+function refreshStApiProfiles() {
+  stApiRev.value += 1;
 }
-// 密钥默认隐藏;每次打开/关闭弹窗都复位,避免密钥意外保持明文
-const showKey = ref(false);
+const tagGenSel = computed<string>({
+  get: () => {
+    const id = settings.assignments.tagGen.trim();
+    if (id && stApiProfiles.value.some(p => p.id === id)) return id;
+    return stApiProfiles.value[0]?.id ?? '';
+  },
+  set: v => {
+    settings.assignments.tagGen = v;
+  },
+});
+const selectedStApiProfile = computed<StApiProfile | null>(() => {
+  const id = tagGenSel.value;
+  return stApiProfiles.value.find(p => p.id === id) ?? stApiProfiles.value[0] ?? null;
+});
+const TAG_GEN_OPTIONS = computed(() =>
+  stApiProfiles.value.length
+    ? stApiProfiles.value.map(p => ({
+        value: p.id,
+        label: p.model ? `${p.name} · ${p.model}` : p.name,
+      }))
+    : [{ value: '', label: '未检测到 ST-API 渠道' }],
+);
 
 function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
   settings.autoTag.contextMessages = Math.max(1, Math.floor(Number(settings.autoTag.contextMessages) || 1));
@@ -120,102 +128,55 @@ function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
 const promptManagerOpen = ref(false);
 const currentActivePreset = computed(() => activePromptPreset());
 
-
-
 // 排除参数:内部存 string[],编辑时用逗号分隔的单行文本承载,读/写两向转换。
 const excludeParamsText = computed<string>({
-  get: () => editingChannel.value?.excludeParams.join(', ') ?? '',
+  get: () => settings.stApiParams.excludeParams.join(', '),
   set: v => {
-    const ch = editingChannel.value;
-    if (!ch) return;
-    ch.excludeParams = v
+    settings.stApiParams.excludeParams = v
       .split(',')
       .map(s => s.trim())
       .filter(Boolean);
   },
 });
 
-function addChannel() {
-  showKey.value = false;
-  editingId.value = null; // null = 新建,完成时 push
-  editingChannel.value = newChannel(); // 草稿,尚未进 settings
-}
-function openChannel(id: string) {
-  const src = settings.channels.find(c => c.id === id);
-  if (!src) return;
-  showKey.value = false;
-  editingId.value = id;
-  editingChannel.value = cloneChannel(src); // 编辑草稿副本,不动真身
-}
-/** 取消(× / 点遮罩):丢弃草稿,不写回 settings(无论新建还是编辑,改动都作废)。 */
-function closeChannel() {
-  showKey.value = false;
-  editingId.value = null;
-  editingChannel.value = null;
-}
-/** 完成:把草稿写回 settings —— 新建则 push,编辑则按 id 覆盖。此时才触发存盘。 */
-function confirmChannel() {
-  const draft = editingChannel.value;
-  if (draft) {
-    draft.timeoutSec =
-      Number.isFinite(draft.timeoutSec) && draft.timeoutSec > 0
-        ? Math.floor(draft.timeoutSec)
-        : 180;
-    const list = settings.channels;
-    if (editingId.value) {
-      const idx = list.findIndex(c => c.id === editingId.value);
-      if (idx >= 0) list[idx] = draft;
-      else list.push(draft); // 编辑期间原渠道被删等异常 → 兜底为新增
-    } else {
-      list.push(draft);
-    }
+const testingMessage = ref('');
+const testingNow = ref(false);
+async function doTestStApi() {
+  const ch = getTagGenChannel();
+  if (!ch) {
+    testingMessage.value = '未检测到 ST-API 渠道，请先在 ST-API 中添加渠道';
+    return;
   }
-  showKey.value = false;
-  editingId.value = null;
-  editingChannel.value = null;
-}
-// 删除渠道前的二次确认:点删除先开确认弹窗,确认后才真正删。
-const confirmDeleteOpen = ref(false);
-function askRemoveChannel() {
-  confirmDeleteOpen.value = true;
-}
-function confirmRemoveChannel() {
-  confirmDeleteOpen.value = false;
-  // 删除针对「已有渠道」(editingId);新建草稿尚未入库,等同直接丢弃草稿
-  if (editingId.value) removeChannel(editingId.value);
-  editingId.value = null;
-  editingChannel.value = null;
-}
-function removeChannel(id: string) {
-  const list = settings.channels;
-  const idx = list.findIndex(c => c.id === id);
-  if (idx >= 0) list.splice(idx, 1);
-  // 清理指派:生成 tag 若指派了该渠道则清空(回落跟随主 API)
-  if (settings.assignments.tagGen === id) settings.assignments.tagGen = '';
-}
-
-const testing = ref<Record<string, string>>({});
-async function doTest(ch: ApiChannel) {
-  testing.value[ch.id] = '测试中…';
-  const r = await testChannel(ch);
-  testing.value[ch.id] = r.message;
+  testingNow.value = true;
+  testingMessage.value = '测试中…';
+  try {
+    const r = await testChannel(ch);
+    testingMessage.value = r.message;
+  } finally {
+    testingNow.value = false;
+  }
 }
 
 // 各渠道拉取到的模型列表 + 拉取状态
 const models = ref<Record<string, string[]>>({});
-const loadingModels = ref<Record<string, boolean>>({});
-async function pullModels(ch: ApiChannel) {
-  loadingModels.value[ch.id] = true;
-  testing.value[ch.id] = '';
+const loadingModels = ref(false);
+async function pullStApiModels() {
+  const ch = getTagGenChannel();
+  if (!ch) {
+    testingMessage.value = '未检测到 ST-API 渠道，请先在 ST-API 中添加渠道';
+    return;
+  }
+  loadingModels.value = true;
+  testingMessage.value = '';
   try {
     const list = await fetchModels(ch);
     models.value[ch.id] = list;
-    if (list.length && !ch.model) ch.model = list[0];
-    if (!list.length) testing.value[ch.id] = '未返回任何模型';
+    if (list.length && !settings.stApiParams.model.trim()) settings.stApiParams.model = list[0];
+    if (!list.length) testingMessage.value = '未返回任何模型';
   } catch (e) {
-    testing.value[ch.id] = e instanceof Error ? e.message : String(e);
+    testingMessage.value = e instanceof Error ? e.message : String(e);
   } finally {
-    loadingModels.value[ch.id] = false;
+    loadingModels.value = false;
   }
 }
 
@@ -353,10 +314,12 @@ function removeStripTag(tag: string) {
 /* —— 模型可搜索下拉(combobox):输入框既是当前值也是过滤词,聚焦弹出过滤列表 —— */
 const modelMenuOpen = ref(false);
 const modelQuery = ref(''); // 聚焦后用户输入的过滤词;失焦时清空
-// 已拉取到的当前渠道模型列表
+// 已拉取到的当前 ST-API 渠道模型列表（合并 ST-API 已缓存列表与主动拉取列表）
 const modelList = computed<string[]>(() => {
-  const id = editingChannel.value?.id;
-  return id ? models.value[id] ?? [] : [];
+  const profile = selectedStApiProfile.value;
+  if (!profile) return [];
+  const pulled = models.value[profile.id] ?? [];
+  return [...new Set([...pulled, ...profile.models])];
 });
 // 过滤:有 query 按子串(大小写不敏感)过滤;为空则显示全部。性能上限 200 条,避免超长列表卡顿。
 const filteredModels = computed<string[]>(() => {
@@ -370,7 +333,7 @@ function openModelMenu() {
   modelMenuOpen.value = true;
 }
 function pickModel(m: string) {
-  if (editingChannel.value) editingChannel.value.model = m;
+  settings.stApiParams.model = m;
   modelMenuOpen.value = false;
   modelQuery.value = '';
 }
@@ -550,36 +513,111 @@ async function confirmUpdate() {
         </Collapsible>
       </Collapsible>
 
-      <!-- 副 API:生成画图 tag 用的模型渠道(与柏宝书共享渠道列表) -->
-      <Collapsible title="副 API" :open="false">
-        <!-- 任务指派:只有一个任务——生成 tag -->
+      <!-- 副 API:只读读取 ST-API (apiVault) 渠道 -->
+      <Collapsible title="副 API（ST-API）" :open="false">
         <div class="bbi-field bbi-assign">
           <div class="bbi-assign-row">
-            <span class="bbi-field-label">生成 tag 使用</span>
-            <BbiSelect v-model="tagGenSel" :options="TAG_GEN_OPTIONS" aria-label="生成 tag 使用的 API 渠道" />
+            <span class="bbi-field-label">ST-API 渠道</span>
+            <div class="bbi-model-row">
+              <BbiSelect v-model="tagGenSel" :options="TAG_GEN_OPTIONS" aria-label="生成 tag 使用的 ST-API 渠道" />
+              <button
+                class="bbi-icon-mini"
+                type="button"
+                title="刷新 ST-API 渠道列表"
+                @click="refreshStApiProfiles"
+              >
+                <Icon name="refresh" />
+              </button>
+            </div>
           </div>
         </div>
-        <p class="bbi-field-hint">不指派渠道时跟随主 API:直接借用你主界面当前正在用的 API(聊天补全/文本补全)来生成画图 tag,无需额外配置。想用不同模型再在下方建副渠道指派。渠道列表与柏宝书共享,任一端改动都会自动同步到另一端。</p>
+        <p class="bbi-field-hint">仅读取 ST-API 渠道，请求经酒馆服务端代理。增删或修改地址/密钥请在 ST-API 中进行。</p>
 
-        <hr class="bbi-rule" />
+        <label class="bbi-modal-field">
+          <span class="bbi-modal-label">模型（留空跟随渠道默认）</span>
+          <div class="bbi-model-row">
+            <div class="bbi-combo">
+              <input
+                v-model="settings.stApiParams.model"
+                class="bbi-input"
+                :placeholder="selectedStApiProfile?.model ? `默认：${selectedStApiProfile.model}` : '搜索或输入模型名…'"
+                @focus="openModelMenu"
+                @input="modelQuery = settings.stApiParams.model; modelMenuOpen = true"
+                @blur="closeModelMenuSoon"
+              />
+              <span v-if="modelList.length" class="bbi-combo-caret" :class="{ 'is-open': modelMenuOpen }" aria-hidden="true" />
+              <ul v-if="modelMenuOpen && modelList.length" class="bbi-combo-menu">
+                <li v-if="!filteredModels.length" class="bbi-combo-empty">无匹配模型</li>
+                <li
+                  v-for="m in filteredModels"
+                  :key="m"
+                  class="bbi-combo-item"
+                  :class="{ 'is-active': m === settings.stApiParams.model }"
+                  @mousedown.prevent="pickModel(m)"
+                >
+                  {{ m }}
+                </li>
+              </ul>
+            </div>
+            <button
+              class="bbi-icon-mini"
+              type="button"
+              :title="loadingModels ? '拉取中…' : '拉取模型'"
+              :disabled="loadingModels || !selectedStApiProfile"
+              @click="pullStApiModels"
+            >
+              <Icon name="refresh" />
+            </button>
+          </div>
+        </label>
 
-        <!-- 渠道:顶部添加按钮 + 紧凑只读列表(点行进弹窗编辑),不再一长列表平铺 -->
+        <div class="bbi-channel-row">
+          <label class="bbi-mini-field">
+            <span>温度</span>
+            <input v-model.number="settings.stApiParams.temperature" class="bbi-input" type="number" step="0.1" min="0" max="2" />
+          </label>
+          <label class="bbi-mini-field">
+            <span>最大 token</span>
+            <input v-model.number="settings.stApiParams.maxTokens" class="bbi-input" type="number" step="256" min="256" />
+          </label>
+          <label class="bbi-mini-field">
+            <span>超时(秒)</span>
+            <input v-model.number="settings.stApiParams.timeoutSec" class="bbi-input" type="number" step="10" min="1" />
+          </label>
+          <div class="bbi-mini-field">
+            <span>思考强度</span>
+            <BbiSelect
+              v-model="settings.stApiParams.reasoningEffort"
+              :options="REASONING_EFFORT_OPTIONS"
+              aria-label="思考强度"
+            />
+          </div>
+        </div>
+        <span class="bbi-field-hint">思考强度不知道的就选 auto，DS 系推荐 max</span>
+        <label class="bbi-switch-row">
+          <span class="bbi-modal-label">流式传输</span>
+          <input v-model="settings.stApiParams.stream" type="checkbox" class="bbi-checkbox" />
+        </label>
+        <label class="bbi-modal-field">
+          <span class="bbi-modal-label">排除参数</span>
+          <input
+            v-model="excludeParamsText"
+            class="bbi-input"
+            type="text"
+            placeholder="逗号分隔,如 temperature, max_tokens"
+          />
+        </label>
         <div class="bbi-channel-bar">
-          <span class="bbi-field-label">渠道</span>
-          <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="addChannel()">
-            <Icon name="plus" /> 添加渠道
+          <button
+            class="bbi-btn bbi-btn-sm"
+            type="button"
+            :disabled="testingNow || !selectedStApiProfile"
+            @click="doTestStApi"
+          >
+            <Icon name="plug" /> {{ testingNow ? '测试中…' : '测试连通' }}
           </button>
         </div>
-
-        <ul v-if="settings.channels.length" class="bbi-channel-list">
-          <li v-for="ch in settings.channels" :key="ch.id" class="bbi-channel-item">
-            <button class="bbi-channel-open" type="button" @click="openChannel(ch.id)">
-              <span class="bbi-channel-item-name">{{ ch.name || '未命名渠道' }}</span>
-              <span class="bbi-channel-item-model">{{ ch.model || '未设模型' }}</span>
-            </button>
-          </li>
-        </ul>
-        <p v-else class="bbi-field-hint">还没有渠道。点「添加渠道」配置生成 tag 要用的 API。</p>
+        <p v-if="testingMessage" class="bbi-channel-test">{{ testingMessage }}</p>
       </Collapsible>
 
       <Collapsible title="自动生成 tag" :open="false">
@@ -859,153 +897,6 @@ async function confirmUpdate() {
         </footer>
       </div>
     </ModalMask>
-
-    <!-- ===== 渠道编辑弹窗 ===== -->
-    <ModalMask :open="!!editingChannel" @close="closeChannel">
-      <div v-if="editingChannel" class="bbi-modal" role="dialog" aria-modal="true" aria-label="编辑渠道">
-        <header class="bbi-modal-head">
-          <span class="bbi-modal-title">编辑渠道</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeChannel"><Icon name="close" /></button>
-        </header>
-
-        <label class="bbi-modal-field">
-          <span class="bbi-modal-label">渠道名</span>
-          <input v-model="editingChannel.name" class="bbi-input" placeholder="渠道名" />
-        </label>
-        <label class="bbi-modal-field">
-          <span class="bbi-modal-label">API 地址</span>
-          <input v-model="editingChannel.url" class="bbi-input" placeholder="如 https://api.openai.com/v1" />
-        </label>
-        <label class="bbi-modal-field">
-          <span class="bbi-modal-label">API 密钥</span>
-          <div class="bbi-model-row">
-            <input
-              v-model="editingChannel.key"
-              class="bbi-input"
-              :type="showKey ? 'text' : 'password'"
-              placeholder="API 密钥"
-            />
-            <button
-              class="bbi-icon-mini"
-              type="button"
-              :title="showKey ? '隐藏密钥' : '显示密钥'"
-              :aria-pressed="showKey"
-              @click="showKey = !showKey"
-            >
-              <Icon :name="showKey ? 'eye-off' : 'eye'" />
-            </button>
-          </div>
-        </label>
-        <label class="bbi-modal-field">
-          <span class="bbi-modal-label">模型</span>
-          <div class="bbi-model-row">
-            <!-- 可搜索 combobox:已拉取到模型列表时,聚焦弹出过滤菜单;没列表时就是普通输入框 -->
-            <div class="bbi-combo">
-              <input
-                v-model="editingChannel.model"
-                class="bbi-input"
-                :placeholder="modelList.length ? '搜索或输入模型名…' : '模型名,如 gpt-4o-mini'"
-                @focus="openModelMenu"
-                @input="modelQuery = editingChannel.model; modelMenuOpen = true"
-                @blur="closeModelMenuSoon"
-              />
-              <!-- 自绘下拉三角(纯装饰,pointer-events:none → 点击穿透到输入框照常聚焦展开);仅在有可选模型时显示 -->
-              <span v-if="modelList.length" class="bbi-combo-caret" :class="{ 'is-open': modelMenuOpen }" aria-hidden="true" />
-              <ul v-if="modelMenuOpen && modelList.length" class="bbi-combo-menu">
-                <li v-if="!filteredModels.length" class="bbi-combo-empty">无匹配模型</li>
-                <li
-                  v-for="m in filteredModels"
-                  :key="m"
-                  class="bbi-combo-item"
-                  :class="{ 'is-active': m === editingChannel.model }"
-                  @mousedown.prevent="pickModel(m)"
-                >
-                  {{ m }}
-                </li>
-              </ul>
-            </div>
-            <button
-              class="bbi-icon-mini"
-              type="button"
-              :title="loadingModels[editingChannel.id] ? '拉取中…' : '拉取模型'"
-              :disabled="loadingModels[editingChannel.id]"
-              @click="pullModels(editingChannel)"
-            >
-              <Icon name="refresh" />
-            </button>
-          </div>
-        </label>
-        <div class="bbi-channel-row">
-          <label class="bbi-mini-field">
-            <span>温度</span>
-            <input v-model.number="editingChannel.temperature" class="bbi-input" type="number" step="0.1" min="0" max="2" />
-          </label>
-          <label class="bbi-mini-field">
-            <span>最大 token</span>
-            <input v-model.number="editingChannel.maxTokens" class="bbi-input" type="number" step="256" min="256" />
-          </label>
-          <label class="bbi-mini-field">
-            <span>超时(秒)</span>
-            <input v-model.number="editingChannel.timeoutSec" class="bbi-input" type="number" step="10" min="1" />
-          </label>
-          <!-- 思考强度用 BbiSelect(纯选择,不唤起输入法);它自带 180px 固定宽,
-               这里要跟其余三个等分,故在 .bbi-mini-field 内用 :deep 放开宽度 -->
-          <div class="bbi-mini-field">
-            <span>思考强度</span>
-            <BbiSelect
-              v-model="editingChannel.reasoningEffort"
-              :options="REASONING_EFFORT_OPTIONS"
-              aria-label="思考强度"
-            />
-          </div>
-        </div>
-        <span class="bbi-field-hint">思考强度不知道的就选 auto，DS 系推荐 max</span>
-        <label class="bbi-switch-row">
-          <span class="bbi-modal-label">流式传输</span>
-          <input v-model="editingChannel.stream" type="checkbox" class="bbi-checkbox" />
-        </label>
-        <label class="bbi-modal-field">
-          <span class="bbi-modal-label">排除参数</span>
-          <input
-            v-model="excludeParamsText"
-            class="bbi-input"
-            type="text"
-            placeholder="逗号分隔,如 temperature, max_tokens"
-          />
-          <span class="bbi-field-hint">这些参数会在发请求前从请求体里删除,用于规避不接受该参数的兼容端点报错。逗号分隔,留空则不排除。</span>
-        </label>
-        <p v-if="testing[editingChannel.id]" class="bbi-channel-test">{{ testing[editingChannel.id] }}</p>
-
-        <footer class="bbi-modal-foot">
-          <!-- 删除靠左、与右侧主操作拉开,破坏性动作不与「完成」相邻,降低误触。
-               删除:始终显示文字;测试:PC 显「测试渠道」,移动端只显「测试」(短版,省版面) -->
-          <button class="bbi-btn bbi-btn-danger" type="button" @click="askRemoveChannel">
-            <Icon name="trash" /> 删除
-          </button>
-          <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn" type="button" title="测试渠道" @click="doTest(editingChannel)">
-            <Icon name="plug" /> <span class="bbi-btn-label-full">测试渠道</span><span class="bbi-btn-label-short">测试</span>
-          </button>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="confirmChannel">完成</button>
-        </footer>
-
-        <!-- 删除渠道二次确认:叠在渠道弹窗之上。置于 v-if="editingChannel" 块内,
-             渠道为 null 时整体不渲染——既合语义,也让 editingChannel.name 类型收窄。
-             ConfirmDialog 自身 teleport + top-layer,放这儿不影响其渲染层级。 -->
-        <ConfirmDialog
-          v-model:open="confirmDeleteOpen"
-          title="删除渠道"
-          confirm-text="删除"
-          confirm-icon="trash"
-          tone="danger"
-          top-layer
-          @confirm="confirmRemoveChannel"
-        >
-          确定删除渠道「{{ editingChannel.name || '未命名渠道' }}」吗?此操作不可撤销,已指派该渠道的任务会被清空。
-        </ConfirmDialog>
-      </div>
-    </ModalMask>
-
 
     <!-- ===== 提示词预设管理器弹窗 ===== -->
     <PromptManager v-model:open="promptManagerOpen" />

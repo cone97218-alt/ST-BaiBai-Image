@@ -555,6 +555,26 @@ export interface AutoTagPrompts {
   naiV5Thinking: string;
 }
 
+export interface StApiProfile {
+  id: string;
+  name: string;
+  url: string;
+  key: string;
+  model: string;
+  models: string[];
+}
+
+export interface StApiGenParams {
+  /** 留空则沿用 ST-API 渠道默认模型 */
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  timeoutSec: number;
+  stream: boolean;
+  reasoningEffort: string;
+  excludeParams: string[];
+}
+
 export interface ImageSettings {
   /** 插件总开关。 */
   enabled: boolean;
@@ -566,10 +586,12 @@ export interface ImageSettings {
   webui: BackendConn;
   comfyui: ComfyUISettings;
   nai: NaiSettings;
-  /** 副 API 渠道列表(镜像共享存储;真身在 extensionSettings['baibai_api_channels']) */
+  /** 兼容保留字段（不再用于发请求；副 API 统一只读 ST-API） */
   channels: ApiChannel[];
-  /** 任务指派的渠道 id。tagGen=生成画图 tag;空串=跟随主 API。 */
+  /** 任务指派的 ST-API 渠道 id（留空则自动选用 ST-API 第一条可用渠道）。 */
   assignments: { tagGen: string };
+  /** 柏宝绘使用 ST-API 时的生成参数 */
+  stApiParams: StApiGenParams;
   /** 自动判断并向正文插入生图 tag。 */
   autoTag: AutoTagSettings;
   /** 文字预设（留声稿）：与图片预设分开存，共用 PromptEntry。 */
@@ -728,6 +750,15 @@ function defaults(): ImageSettings {
     nai: naiDefaults(),
     channels: [],
     assignments: { tagGen: '' },
+    stApiParams: {
+      model: '',
+      temperature: 1.0,
+      maxTokens: 65535,
+      timeoutSec: 180,
+      stream: false,
+      reasoningEffort: '',
+      excludeParams: [],
+    },
     autoTag: {
       enabled: true,
       contextMessages: 2,
@@ -796,11 +827,57 @@ export function newChannel(): ApiChannel {
   };
 }
 
-/** 「生成 tag」当前指派的渠道;未指派(跟随主 API)或渠道已删时返回 null。 */
+/** 只读读取 ST-API (extensionSettings['apiVault'].profiles) 已保存的渠道列表。 */
+export function listStApiProfiles(): StApiProfile[] {
+  const ctx = getContext() as { extensionSettings?: Record<string, unknown> } | null;
+  const vault = ctx?.extensionSettings?.apiVault as { profiles?: unknown } | undefined;
+  const raw = Array.isArray(vault?.profiles) ? vault.profiles : [];
+  const out: StApiProfile[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    const id = typeof p.id === 'string' ? p.id.trim() : '';
+    const url = typeof p.url === 'string' ? p.url.trim() : '';
+    if (!id || !url || seen.has(id)) continue;
+    seen.add(id);
+    const models = Array.isArray(p.models)
+      ? [...new Set(p.models.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map(m => m.trim()))]
+      : [];
+    const model = (typeof p.model === 'string' && p.model.trim()) || models[0] || '';
+    out.push({
+      id,
+      name: (typeof p.name === 'string' && p.name.trim()) || url,
+      url,
+      key: typeof p.key === 'string' ? p.key.trim() : '',
+      model,
+      models,
+    });
+  }
+  return out;
+}
+
+/** 「生成 tag」当前使用的 ST-API 渠道（只读 ST-API；未指派或已删则回落第一条可用渠道）。 */
 export function getTagGenChannel(): ApiChannel | null {
-  const id = settings.assignments.tagGen;
-  if (!id) return null;
-  return settings.channels.find(c => c.id === id) ?? null;
+  const profiles = listStApiProfiles();
+  if (!profiles.length) return null;
+  const id = settings.assignments.tagGen.trim();
+  const profile = (id ? profiles.find(p => p.id === id) : undefined) ?? profiles[0];
+  const sp = settings.stApiParams;
+  const model = sp.model.trim() || profile.model || profile.models[0] || '';
+  return {
+    id: profile.id,
+    name: profile.name,
+    url: profile.url,
+    key: profile.key,
+    model,
+    temperature: typeof sp.temperature === 'number' && Number.isFinite(sp.temperature) ? sp.temperature : 1.0,
+    maxTokens: typeof sp.maxTokens === 'number' && Number.isFinite(sp.maxTokens) ? sp.maxTokens : 65535,
+    timeoutSec: typeof sp.timeoutSec === 'number' && Number.isFinite(sp.timeoutSec) && sp.timeoutSec > 0 ? Math.floor(sp.timeoutSec) : 180,
+    stream: Boolean(sp.stream),
+    reasoningEffort: typeof sp.reasoningEffort === 'string' ? sp.reasoningEffort.trim() : '',
+    excludeParams: Array.isArray(sp.excludeParams) ? sp.excludeParams.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())) : [],
+  };
 }
 
 /**
@@ -1316,9 +1393,21 @@ function normalize(raw: unknown): ImageSettings {
   merged.nai = normalizeNai(r.nai, d.nai);
   // 副 API 渠道:逐个补全字段并校验类型
   merged.channels = (Array.isArray(r.channels) ? r.channels : []).map(normalizeChannel);
-  // 任务指派:嵌套对象,逐字段兜底(老数据没有 assignments 键时回退空串=跟随主 API)
+  // 任务指派:嵌套对象,逐字段兜底
   const ra = (r.assignments ?? {}) as Partial<{ tagGen: string }>;
   merged.assignments = { tagGen: typeof ra.tagGen === 'string' ? ra.tagGen : '' };
+  const rsp = (r.stApiParams ?? {}) as Partial<StApiGenParams>;
+  merged.stApiParams = {
+    model: typeof rsp.model === 'string' ? rsp.model : d.stApiParams.model,
+    temperature: typeof rsp.temperature === 'number' && Number.isFinite(rsp.temperature) ? rsp.temperature : d.stApiParams.temperature,
+    maxTokens: typeof rsp.maxTokens === 'number' && Number.isFinite(rsp.maxTokens) ? rsp.maxTokens : d.stApiParams.maxTokens,
+    timeoutSec: typeof rsp.timeoutSec === 'number' && Number.isFinite(rsp.timeoutSec) && rsp.timeoutSec > 0 ? Math.floor(rsp.timeoutSec) : d.stApiParams.timeoutSec,
+    stream: typeof rsp.stream === 'boolean' ? rsp.stream : d.stApiParams.stream,
+    reasoningEffort: typeof rsp.reasoningEffort === 'string' ? rsp.reasoningEffort.trim() : d.stApiParams.reasoningEffort,
+    excludeParams: Array.isArray(rsp.excludeParams)
+      ? rsp.excludeParams.filter((x): x is string => typeof x === 'string')
+      : d.stApiParams.excludeParams,
+  };
   const rt = (r.autoTag ?? {}) as Partial<AutoTagSettings>;
   // 存量配置只有 maxImages:缺少 minImages 时回落 0,完整保留「没好画面可以不出图」的旧行为。
   // 先归一化上限,再把下限夹进 [0,上限],保证所有后续调用都能直接依赖范围不变式。
@@ -1685,9 +1774,6 @@ function persist(): void {
   const ctx = getContext();
   if (!ctx?.extensionSettings) return;
   ctx.extensionSettings[SETTINGS_KEY] = JSON.parse(JSON.stringify(settings));
-  // 渠道有改动 → 同步写共享存储并广播(指纹比对防回环)
-  const fingerprint = channelFingerprint(settings.channels);
-  if (fingerprint !== sharedChannelsFingerprint) writeSharedChannels();
   // 排除名单有改动 → 同步写共享存储并广播(指纹比对防回环)
   const exFingerprint = excludesFingerprint(settings.excludes);
   if (exFingerprint !== sharedExcludesFingerprint) writeSharedExcludes();
@@ -1720,9 +1806,6 @@ export async function hydrateSettings(): Promise<void> {
     ctx.extensionSettings[SETTINGS_KEY] = JSON.parse(JSON.stringify(settings));
     ctx.saveSettingsDebounced?.();
   }
-
-  // 渠道列表改由共享存储接管(存在则以共享为准,不存在则以自身为种子写入)
-  hydrateSharedChannels(settings.channels);
 
   // 排除名单同样改由共享存储接管(创建时播种内置默认条目名规则)
   hydrateSharedExcludes();

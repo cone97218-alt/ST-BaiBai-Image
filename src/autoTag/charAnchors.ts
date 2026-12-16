@@ -1,4 +1,4 @@
-import { requestCompletion, requestViaMainApi, type ChatMsg } from '@/api/client';
+import { requestCompletion, type ChatMsg } from '@/api/client';
 import {
   CHAR_TAG_FIELD_LABELS,
   CHAR_TAG_FIELDS,
@@ -155,9 +155,8 @@ export async function generateCharTags(
     },
   ];
   const channel = getTagGenChannel();
-  const raw = channel
-    ? await requestCompletion(channel, messages, { signal, source: '角色外貌转换' })
-    : await requestViaMainApi(messages, { signal, source: '角色外貌转换' });
+  if (!channel) throw new Error('未检测到可用的 ST-API 渠道，请先在 ST-API 中添加渠道');
+  const raw = await requestCompletion(channel, messages, { signal, source: '角色外貌转换' });
   const parsed = parseConvertedTags(raw);
   const out: ConvertedChar[] = [];
   for (const c of chars) {
