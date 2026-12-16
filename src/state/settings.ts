@@ -1773,6 +1773,67 @@ export function isCurrentChatExcluded(): boolean {
   return name !== null && settings.excludes.excludedChars.includes(name);
 }
 
+let syncingFromStApi = false;
+
+function syncRouteToStApi(): void {
+  if (syncingFromStApi) return;
+  const ctx = getContext() as { extensionSettings?: Record<string, any>; saveSettingsDebounced?: () => void } | null;
+  const vault = ctx?.extensionSettings?.apiVault;
+  if (!vault || typeof vault !== 'object') return;
+  if (!vault.extensionRoutes || typeof vault.extensionRoutes !== 'object') vault.extensionRoutes = {};
+  const nextPid = settings.assignments.tagGen.trim();
+  const nextModel = settings.stApiParams.model.trim();
+  const prev = vault.extensionRoutes['baibai-image'];
+  if (prev?.profileId === nextPid && prev?.model === nextModel) return;
+  vault.extensionRoutes['baibai-image'] = { profileId: nextPid, model: nextModel };
+  try {
+    globalThis.dispatchEvent?.(new CustomEvent('stapi:route-updated-from-ext', {
+      detail: { extId: 'baibai-image', profileId: nextPid, model: nextModel },
+    }));
+  } catch { /* ignore */ }
+}
+
+function registerBaiBaiImageStApiConsumer(): void {
+  const g = globalThis as Record<string, any>;
+  const ctx = getContext() as { extensionSettings?: Record<string, any> } | null;
+  const route = ctx?.extensionSettings?.apiVault?.extensionRoutes?.['baibai-image'];
+  if (route && typeof route === 'object') {
+    const rPid = typeof route.profileId === 'string' ? route.profileId.trim() : '';
+    const rModel = typeof route.model === 'string' ? route.model.trim() : '';
+    syncingFromStApi = true;
+    try {
+      if (rPid && settings.assignments.tagGen !== rPid) settings.assignments.tagGen = rPid;
+      if (rModel !== settings.stApiParams.model && (rPid || rModel)) settings.stApiParams.model = rModel;
+    } finally {
+      syncingFromStApi = false;
+    }
+  }
+  const reg = (g.__STAPI_CONSUMERS__ ||= {});
+  reg['baibai-image'] = {
+    id: 'baibai-image',
+    name: '柏宝绘',
+    desc: '自动配图 · 漫画分镜 · 角色侧写',
+    icon: 'fa-palette',
+    order: 10,
+    getRoute: () => ({
+      profileId: settings.assignments.tagGen.trim(),
+      model: settings.stApiParams.model.trim(),
+    }),
+    onRouteChange: (next: { profileId?: string; model?: string }) => {
+      syncingFromStApi = true;
+      try {
+        settings.assignments.tagGen = typeof next?.profileId === 'string' ? next.profileId.trim() : '';
+        settings.stApiParams.model = typeof next?.model === 'string' ? next.model.trim() : '';
+      } finally {
+        syncingFromStApi = false;
+      }
+    },
+  };
+  try {
+    g.dispatchEvent?.(new CustomEvent('stapi:consumers-changed'));
+  } catch { /* ignore */ }
+}
+
 /** 写回 extension_settings 并防抖落盘到服务器(跨设备同步的关键)。 */
 function persist(): void {
   const ctx = getContext();
@@ -1781,6 +1842,7 @@ function persist(): void {
   // 排除名单有改动 → 同步写共享存储并广播(指纹比对防回环)
   const exFingerprint = excludesFingerprint(settings.excludes);
   if (exFingerprint !== sharedExcludesFingerprint) writeSharedExcludes();
+  syncRouteToStApi();
   ctx.saveSettingsDebounced?.();
 }
 
@@ -1813,6 +1875,9 @@ export async function hydrateSettings(): Promise<void> {
 
   // 排除名单同样改由共享存储接管(创建时播种内置默认条目名规则)
   hydrateSharedExcludes();
+
+  // 向 ST-API 自注册并双向同步路由
+  registerBaiBaiImageStApiConsumer();
 
   ready = true;
   for (const cb of readyCbs.splice(0)) {
