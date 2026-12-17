@@ -123,7 +123,7 @@ async function withTimeout<T>(
   timeoutSec: number,
   externalSignal: AbortSignal | undefined,
   label: string,
-  task: (signal: AbortSignal) => Promise<T>,
+  task: (signal: AbortSignal, touch: () => void) => Promise<T>,
 ): Promise<T> {
   const ctrl = new AbortController();
   let timedOut = false;
@@ -131,13 +131,22 @@ async function withTimeout<T>(
   if (externalSignal?.aborted) onExternalAbort();
   else externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
-  const timer = setTimeout(() => {
+  const ms = Math.max(1000, timeoutSec * 1000);
+  let timer = setTimeout(() => {
     timedOut = true;
     ctrl.abort();
-  }, Math.max(1000, timeoutSec * 1000));
+  }, ms);
+
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, ms);
+  };
 
   try {
-    return await task(ctrl.signal);
+    return await task(ctrl.signal, touch);
   } catch (e) {
     if (timedOut) throw new ApiError(`${label}超时(>${timeoutSec}秒)`);
     throw e;
@@ -266,7 +275,7 @@ async function requestCompletionAtUrl(
   );
 
   try {
-    const result = await withTimeout(timeoutSec, opts.signal, '副 API 请求', async signal => {
+    const result = await withTimeout(timeoutSec, opts.signal, '副 API 请求', async (signal, touch) => {
       const resp = await fetch(GENERATE_URL, {
         method: 'POST',
         headers: ctx.getRequestHeaders(),
@@ -281,7 +290,7 @@ async function requestCompletionAtUrl(
 
       // 流式:按 SSE 增量拼接;非流式:直接解析 JSON。
       if (stream) {
-        const streamed = await readSseContentWithReasoning(resp);
+        const streamed = await readSseContentWithReasoning(resp, touch);
         if (!streamed.content) throw new ApiError('副 API 返回空内容');
         // 流式无 usage:ST 构造上游请求体是字段白名单,不含 stream_options,
         // 没法让上游在末尾回 usage chunk。只能事后本地估算。
@@ -352,7 +361,10 @@ async function requestCompletionAtUrl(
  * 推理模型的思维链增量(delta.reasoning 等)单独缓冲:只有 content 全空时才回退用它,
  * 避免在 content 正常时把思维链混进正文。
  */
-async function readSseContentWithReasoning(resp: Response): Promise<{ content: string; reasoning: string }> {
+async function readSseContentWithReasoning(
+  resp: Response,
+  onProgress?: () => void,
+): Promise<{ content: string; reasoning: string }> {
   const reader = resp.body?.getReader();
   if (!reader) {
     // 无法流式读取(理论上不会):退回当作整体 JSON 处理
@@ -366,6 +378,7 @@ async function readSseContentWithReasoning(resp: Response): Promise<{ content: s
   for (; ;) {
     const { done, value } = await reader.read();
     if (done) break;
+    onProgress?.();
     buf += decoder.decode(value, { stream: true });
     // 按行解析,保留最后一段不完整的行到下次
     const lines = buf.split('\n');
