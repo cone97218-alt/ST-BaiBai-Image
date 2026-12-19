@@ -71,52 +71,112 @@ function cleanMarkdownFences(text: string): string {
   return match ? match[1].trim() : text.trim();
 }
 
+function collectComicObjects(val: unknown, out: ComicPageData[]): void {
+  if (isComicPageData(val)) {
+    out.push(val);
+    return;
+  }
+  if (Array.isArray(val)) {
+    for (const item of val) collectComicObjects(item, out);
+    return;
+  }
+  if (val && typeof val === 'object') {
+    const pages = (val as { pages?: unknown }).pages;
+    if (Array.isArray(pages)) {
+      for (const item of pages) collectComicObjects(item, out);
+    }
+  }
+}
+
+function parseJsonWithRepair(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const noTrailingCommas = raw.replace(/,\s*([}\]])/g, '$1');
+    return JSON.parse(noTrailingCommas);
+  }
+}
+
+/** 扫描文本中顶层平衡 `{...}` JSON 对象，兼容多个对象连写、缺闭合标签等情况 */
+function extractBalancedJsonObjects(text: string): string[] {
+  const out: string[] = [];
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          out.push(text.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function parseComicFragment(fragment: string): ComicPageData[] {
+  const cleaned = cleanMarkdownFences(fragment);
+  if (!cleaned) return [];
+  const out: ComicPageData[] = [];
+  try {
+    collectComicObjects(parseJsonWithRepair(cleaned), out);
+    if (out.length > 0) return out;
+  } catch {
+    // 可能是多个 JSON 对象连写在一个块内，继续用平衡括号扫描
+  }
+  for (const objStr of extractBalancedJsonObjects(cleaned)) {
+    if (!objStr.includes('nai5-comic')) continue;
+    try {
+      collectComicObjects(parseJsonWithRepair(objStr), out);
+    } catch {
+      // 忽略损坏片段，继续捞下一个
+    }
+  }
+  return out;
+}
+
 /** 从一段文本中按优先级提取合法的 nai5-comic JSON 对象 */
 function extractComicFromText(text: string): ComicPageData[] {
   const candidates: ComicPageData[] = [];
 
-  // 1. 优先匹配 <image>...</image> 标签内部内容
-  const imageTagMatches = [...text.matchAll(/<image>([\s\S]*?)<\/image>/gi)];
-  for (const m of imageTagMatches) {
-    const cleaned = cleanMarkdownFences(m[1]);
-    try {
-      const parsed = JSON.parse(cleaned) as unknown;
-      if (isComicPageData(parsed)) {
-        candidates.push(parsed);
-      }
-    } catch {
-      // 尝试下一个候选
-    }
+  // 1. 优先匹配 <image>...</image> 标签内部内容（支持单对象、数组、多对象连写及尾逗号容错）
+  const imageTagRe = /<image>([\s\S]*?)<\/image>/gi;
+  for (const m of text.matchAll(imageTagRe)) {
+    candidates.push(...parseComicFragment(m[1]));
   }
 
-  if (candidates.length > 0) {
-    return candidates;
+  // 2. 去掉已处理过的 <image>...</image>，继续捞漏掉的 markdown 代码块或裸 JSON
+  // （例如模型只在部分页写了 </image>、另一部分写在 ```json 或漏了闭合标签）
+  let remainder = text.replace(imageTagRe, '\n');
+  const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
+  for (const m of remainder.matchAll(fenceRe)) {
+    candidates.push(...parseComicFragment(m[1]));
   }
+  remainder = remainder.replace(fenceRe, '\n');
 
-  // 2. 回落：尝试匹配 markdown 代码块
-  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+  for (const objStr of extractBalancedJsonObjects(remainder)) {
+    if (!objStr.includes('nai5-comic')) continue;
     try {
-      const parsed = JSON.parse(m[1].trim()) as unknown;
-      if (isComicPageData(parsed)) {
-        candidates.push(parsed);
-      }
+      collectComicObjects(parseJsonWithRepair(objStr), candidates);
     } catch {
       // ignore
     }
-  }
-
-  if (candidates.length > 0) {
-    return candidates;
-  }
-
-  // 3. 回落：直接解析整段文本
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    if (isComicPageData(parsed)) {
-      candidates.push(parsed);
-    }
-  } catch {
-    // ignore
   }
 
   return candidates;

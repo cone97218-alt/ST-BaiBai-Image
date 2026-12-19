@@ -197,4 +197,30 @@ describe('comicProtocol - parseComicPlan', () => {
     expect(plan.changes[0].field).toBe('new');
     expect(plan.changes[0].position).toBe('P1');
   });
+
+  it('recovers multiple pages inside one <image> tag, trailing commas, and unclosed trailing blocks', () => {
+    const raw = `<image>
+{
+  "format": "nai5-comic",
+  "page": { "base": "comic, page 1", "position": "P1", },
+  "panels": []
+}
+{
+  "format": "nai5-comic",
+  "page": { "base": "comic, page 2", "position": "P2" },
+  "panels": [],
+}
+</image>
+<image>
+{
+  "format": "nai5-comic",
+  "page": { "base": "comic, page 3", "position": "P3" },
+  "panels": []
+}`;
+    const plan = parseComicPlan(raw, mockSegments, 1, 5);
+    expect(plan.images).toHaveLength(3);
+    expect(plan.images[0].tag).toBe('comic, page 1');
+    expect(plan.images[1].tag).toBe('comic, page 2');
+    expect(plan.images[2].tag).toBe('comic, page 3');
+  });
 });
