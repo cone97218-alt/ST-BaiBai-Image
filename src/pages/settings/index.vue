@@ -593,7 +593,7 @@ async function confirmUpdate() {
             />
           </div>
         </div>
-        <span class="bbi-field-hint">思考强度不知道的就选 auto，DS 系推荐 max</span>
+        <span class="bbi-field-hint">思考强度不知道的就选 auto，DS 系推荐 max；慢速思考模型建议超时 ≥ 600 秒并开启流式</span>
         <label class="bbi-switch-row">
           <span class="bbi-modal-label">流式传输</span>
           <input v-model="settings.stApiParams.stream" type="checkbox" class="bbi-checkbox" />

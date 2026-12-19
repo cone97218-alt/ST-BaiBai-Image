@@ -19,7 +19,7 @@ import {
  */
 
 const GENERATE_URL = '/api/backends/chat-completions/generate';
-const DEFAULT_TIMEOUT_SEC = 180;
+const DEFAULT_TIMEOUT_SEC = 600;
 
 export interface ChatMsg {
   role: 'system' | 'user' | 'assistant';

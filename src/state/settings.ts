@@ -754,7 +754,7 @@ function defaults(): ImageSettings {
       model: '',
       temperature: 1.0,
       maxTokens: 65535,
-      timeoutSec: 180,
+      timeoutSec: 600,
       stream: true,
       reasoningEffort: '',
       excludeParams: [],
@@ -800,7 +800,7 @@ function normalizeChannel(c: Partial<ApiChannel>): ApiChannel {
     timeoutSec:
       typeof c.timeoutSec === 'number' && Number.isFinite(c.timeoutSec) && c.timeoutSec > 0
         ? Math.floor(c.timeoutSec)
-        : 180,
+        : 600,
     stream: typeof c.stream === 'boolean' ? c.stream : false,
     excludeParams: Array.isArray(c.excludeParams)
       ? c.excludeParams.filter((x): x is string => typeof x === 'string')
@@ -820,7 +820,7 @@ export function newChannel(): ApiChannel {
     model: '',
     temperature: 1.0,
     maxTokens: 65535,
-    timeoutSec: 180,
+    timeoutSec: 600,
     stream: false,
     excludeParams: [],
     reasoningEffort: '',
@@ -877,7 +877,7 @@ export function getTagGenChannel(): ApiChannel | null {
     model,
     temperature: typeof sp.temperature === 'number' && Number.isFinite(sp.temperature) ? sp.temperature : 1.0,
     maxTokens: typeof sp.maxTokens === 'number' && Number.isFinite(sp.maxTokens) ? sp.maxTokens : 65535,
-    timeoutSec: typeof sp.timeoutSec === 'number' && Number.isFinite(sp.timeoutSec) && sp.timeoutSec > 0 ? Math.floor(sp.timeoutSec) : 180,
+    timeoutSec: typeof sp.timeoutSec === 'number' && Number.isFinite(sp.timeoutSec) && sp.timeoutSec > 0 ? Math.floor(sp.timeoutSec) : 600,
     stream: Boolean(sp.stream),
     reasoningEffort: typeof sp.reasoningEffort === 'string' ? sp.reasoningEffort.trim() : '',
     excludeParams: Array.isArray(sp.excludeParams) ? sp.excludeParams.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())) : [],
