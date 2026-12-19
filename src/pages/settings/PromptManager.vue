@@ -72,6 +72,8 @@ const dragOver = ref(-1);
 const dragOffset = ref(0);
 const dragHeight = ref(0);
 let dragStartY = 0;
+let dragStartScrollTop = 0;
+let dragCenters: number[] = [];
 
 function toggleExpand(id: string) {
   const next = new Set(expandedEntries.value);
@@ -368,22 +370,29 @@ function entryElement(id: string): HTMLElement | null {
 }
 
 function startDrag(entry: PromptEntry, index: number, event: PointerEvent): void {
+  const scrollEl = listEl.value?.parentElement;
   dragId.value = entry.id;
   dragIndex.value = index;
   dragOver.value = index;
   dragStartY = event.clientY;
+  dragStartScrollTop = scrollEl?.scrollTop ?? 0;
   dragOffset.value = 0;
   dragHeight.value = entryElement(entry.id)?.getBoundingClientRect().height ?? 0;
+  // 按开始拖动时的初始布局中心点快照计算落点：
+  // 既避免 elementFromPoint 被拖动中的卡片自身挡住，也避免邻居 translateY 动画导致抖动。
+  dragCenters = currentPreset.value.entries.map(item => {
+    const rect = entryElement(item.id)?.getBoundingClientRect();
+    return rect ? rect.top + rect.height / 2 : 0;
+  });
   listEl.value?.classList.add('is-dragging');
-  window.addEventListener('pointermove', onDragMove);
-  window.addEventListener('pointerup', endDrag, { once: true });
-  window.addEventListener('pointercancel', endDrag, { once: true });
+  window.addEventListener('pointermove', onDragMove, { passive: false });
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
 }
 
 function onDragMove(event: PointerEvent): void {
   if (!dragId.value) return;
   event.preventDefault();
-  dragOffset.value = event.clientY - dragStartY;
   const list = listEl.value;
   const scrollEl = list?.parentElement;
   if (list && scrollEl) {
@@ -392,17 +401,25 @@ function onDragMove(event: PointerEvent): void {
     if (event.clientY < rect.top + edge) scrollEl.scrollTop -= 10;
     else if (event.clientY > rect.bottom - edge) scrollEl.scrollTop += 10;
   }
-  const hit = document
-    .elementFromPoint(event.clientX, event.clientY)
-    ?.closest<HTMLElement>('[data-entry-id]');
-  const id = hit?.dataset.entryId;
-  if (!id) return;
-  const index = currentPreset.value.entries.findIndex(entry => entry.id === id);
-  if (index >= 0) dragOver.value = index;
+  const scrollDelta = (scrollEl?.scrollTop ?? 0) - dragStartScrollTop;
+  dragOffset.value = event.clientY - dragStartY + scrollDelta;
+
+  if (!dragCenters.length) return;
+  const pointerY = event.clientY + scrollDelta;
+  let nextIndex = dragCenters.length - 1;
+  for (let i = 0; i < dragCenters.length; i += 1) {
+    if (pointerY < dragCenters[i]) {
+      nextIndex = i;
+      break;
+    }
+  }
+  dragOver.value = nextIndex;
 }
 
 function endDrag(): void {
   window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointerup', endDrag);
+  window.removeEventListener('pointercancel', endDrag);
   listEl.value?.classList.remove('is-dragging');
   const entries = currentPreset.value.entries;
   if (dragIndex.value >= 0 && dragOver.value >= 0 && dragIndex.value !== dragOver.value) {
@@ -414,6 +431,7 @@ function endDrag(): void {
   dragOver.value = -1;
   dragOffset.value = 0;
   dragHeight.value = 0;
+  dragCenters = [];
 }
 
 function entryStyle(entry: PromptEntry, index: number): Record<string, string> | undefined {
@@ -422,6 +440,7 @@ function entryStyle(entry: PromptEntry, index: number): Record<string, string> |
       transform: `translateY(${dragOffset.value}px)`,
       zIndex: '6',
       opacity: '0.98',
+      pointerEvents: 'none',
       transition: 'none',
     };
   }
