@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { autoTagProfile, buildAutoTagMessages, expandNlSections } from '@/autoTag/prompt';
+import { autoTagProfile, buildAutoTagMessages, expandNlSections, expandRandomMacros } from '@/autoTag/prompt';
 import {
   activeComfyPreset,
   BUILTIN_NAI_COMIC_PRESET,
@@ -1296,5 +1296,12 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
     } finally {
       state.restore();
     }
+  });
+
+  it('expandRandomMacros: 支持 {{random::a::b}} 与 {{random:a,b}}', () => {
+    expect(expandRandomMacros('风格：{{random::水彩::赛博::素描}}')).toMatch(/^风格：(水彩|赛博|素描)$/);
+    expect(expandRandomMacros('{{random:A, B, C}}')).toMatch(/^[ABC]$/);
+    expect(expandRandomMacros('{{random::带,逗号::另一项}}')).toMatch(/^(带,逗号|另一项)$/);
+    expect(expandRandomMacros('{{random::}}')).toBe('{{random::}}');
   });
 });

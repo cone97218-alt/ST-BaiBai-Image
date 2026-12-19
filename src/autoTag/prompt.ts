@@ -80,6 +80,21 @@ export function expandNlSections(text: string, nlOn: boolean): string {
 }
 
 /**
+ * 展开 {{random::a::b::c}}（兼容逗号写法 {{random:a,b,c}}）。
+ * 每个 {{random...}} 单独随机选一项；若选项为空则原样保留。
+ */
+export function expandRandomMacros(text: string): string {
+  if (!text || !text.includes('{{random')) return text;
+  return text.replace(/\{\{random(::|:)([\s\S]*?)\}\}/gi, (full, sep: string, body: string) => {
+    const parts = (sep === '::' ? body.split('::') : body.split(','))
+      .map(s => s.trim())
+      .filter(s => s.length > 0);
+    if (!parts.length) return full;
+    return parts[Math.floor(Math.random() * parts.length)];
+  });
+}
+
+/**
  * 按默认后端取 tag 书写规范:
  * - comfyui → comfySpec(留空回落内置默认);{{nl}} 宏按自然语言开关展开/置空,
  *   自定义内容不含宏时开启开关会把自然语言规范追加在末尾(防止开关静默失效)。
@@ -327,17 +342,19 @@ export async function buildAutoTagMessages(
 
   const expandMacros = (text: string): string => {
     if (!text) return '';
-    return text
-      .replaceAll('{{output_shape}}', outputShape)
-      .replaceAll('{{image_count_rule}}', imageCountRule)
-      .replaceAll('{{page_count_rule}}', pageCountRule)
-      .replaceAll('{{content_rule}}', contentRule)
-      .replaceAll('{{negative_rule}}', negativeRule)
-      .replaceAll('{{size_rule}}', sizeRule)
-      .replaceAll('{{character_rule}}', characterRule)
-      .replaceAll('{{nl}}', nlOn ? DEFAULT_COMFY_NL_SPEC : '')
-      .replaceAll('{{min_images}}', String(minImages))
-      .replaceAll('{{max_images}}', String(maxImages));
+    return expandRandomMacros(
+      text
+        .replaceAll('{{output_shape}}', outputShape)
+        .replaceAll('{{image_count_rule}}', imageCountRule)
+        .replaceAll('{{page_count_rule}}', pageCountRule)
+        .replaceAll('{{content_rule}}', contentRule)
+        .replaceAll('{{negative_rule}}', negativeRule)
+        .replaceAll('{{size_rule}}', sizeRule)
+        .replaceAll('{{character_rule}}', characterRule)
+        .replaceAll('{{nl}}', nlOn ? DEFAULT_COMFY_NL_SPEC : '')
+        .replaceAll('{{min_images}}', String(minImages))
+        .replaceAll('{{max_images}}', String(maxImages)),
+    );
   };
 
   const libraryBlock = library?.trim() || `【角色固定外貌库】[system-maintained; currently empty]\n（当前为空，没有任何角色已建档。世界书、角色卡、柏宝书和正文只提供建档依据；未列在本区块中的正式角色必须通过 field:"new" 建档。）`;
