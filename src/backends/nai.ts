@@ -427,7 +427,7 @@ function buildComicBaseCaption(basePrompt: string, comic?: ComicPageData): strin
 
   const visualPart = visuals.join(', ');
   if (!texts.length) return visualPart;
-  return `${visualPart} Text: ${texts.join('\n')}`;
+  return `${visualPart} Text: ${texts.join('\n\n')}`;
 }
 
 export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues): JsonObject {

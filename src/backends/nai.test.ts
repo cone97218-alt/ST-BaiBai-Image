@@ -625,7 +625,31 @@ describe('buildNaiParameters', () => {
     expect(base.slice(0, textPos)).toContain('top-right small panel, smartphone screen close-up');
     expect(base.slice(0, textPos)).toContain('text overlay on phone screen');
     expect(base.slice(0, textPos)).toContain('bottom panel, dim bedroom');
-    expect(base.slice(textPos)).toBe('Text: 序幕\n莲司（来电）');
+    expect(base.slice(textPos)).toBe('Text: 序幕\n\n莲司（来电）');
+  });
+
+  it('preserves double newlines inside panel.non_character Text: without truncating', () => {
+    const p = buildNaiParameters(nai({ model: 'nai-diffusion-4-5-full' }), {
+      prompt: 'comic, 1 panel',
+      comic: {
+        format: 'nai5-comic',
+        page: { base: 'comic, 1 panel' },
+        panels: [
+          {
+            id: 'P1',
+            description: 'title card',
+            non_character: 'title overlay Text: 主标题\n\n副标题',
+            characters: [],
+          },
+        ],
+      },
+      size: 'portrait',
+      seed: 1,
+    });
+    const base = (p.v4_prompt as { caption: { base_caption: string } }).caption.base_caption;
+    const textPos = base.indexOf('Text:');
+    expect(textPos).toBeGreaterThan(0);
+    expect(base.slice(textPos)).toBe('Text: 主标题\n\n副标题');
   });
 
   it('merges separate JSON Text field on comic character into char_caption', () => {
