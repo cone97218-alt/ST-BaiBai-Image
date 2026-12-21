@@ -36,6 +36,7 @@ import {
   type PublicArtistPreset,
   type PublicCustomChannel,
   type PublicPromptPreset,
+  type PublicPromptPresetImport,
   type PublicRecipePage,
   type PublicRecipePlan,
   type PublicRecipeRequest,
@@ -96,6 +97,41 @@ export function listPromptPresets(): PublicPromptPreset[] {
     backend: preset.backend,
     mode: preset.mode,
   }));
+}
+
+export function createPromptPreset(input: PublicPromptPresetImport): PublicPromptPreset {
+  if (!input || typeof input !== 'object' || !Array.isArray(input.entries)) {
+    throw publicError('invalid_args', 'createPromptPreset 需要带 entries 的预设对象');
+  }
+  const id = String(input.id || '').trim();
+  const name = String(input.name || '').trim();
+  if (!id || !name) {
+    throw publicError('invalid_args', '预设 id 与 name 不能为空');
+  }
+  const backend = input.backend === 'comfyui' ? 'comfyui' : 'nai';
+  const mode = input.mode === 'comic' ? 'comic' : 'single';
+  const entries: PromptPreset['entries'] = input.entries
+    .filter((e) => e && typeof e === 'object' && e.name)
+    .map((e, idx) => ({
+      id: String(e.id || `entry_${idx + 1}`).trim(),
+      name: String(e.name).trim(),
+      enabled: e.enabled !== false,
+      role: e.role === 'user' || e.role === 'assistant' ? e.role : 'system',
+      kind: e.kind === 'marker' ? 'marker' : 'text',
+      builtin: false,
+      ...(e.kind === 'marker'
+        ? { markerKey: e.markerKey || 'target' }
+        : { content: String(e.content || '') }),
+    }));
+  if (!entries.length) {
+    throw publicError('invalid_args', '预设至少需要一条有效条目');
+  }
+  const next: PromptPreset = { id, name, backend, mode, builtin: false, entries };
+  if (!Array.isArray(settings.autoTag.presets)) settings.autoTag.presets = [];
+  const existingIdx = settings.autoTag.presets.findIndex((p) => p.id === id);
+  if (existingIdx >= 0) settings.autoTag.presets[existingIdx] = next;
+  else settings.autoTag.presets.push(next);
+  return { id: next.id, name: next.name, backend: next.backend, mode: next.mode };
 }
 
 export function listArtists(): PublicArtistPreset[] {

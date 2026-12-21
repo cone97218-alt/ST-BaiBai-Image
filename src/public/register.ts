@@ -15,7 +15,7 @@ import {
   listGallery,
   parsePrompt,
 } from './api';
-import { generateFromRecipe, listArtists, listPromptPresets } from './recipe';
+import { createPromptPreset, generateFromRecipe, listArtists, listPromptPresets } from './recipe';
 import { generateText, listTextPresets } from './text';
 import {
   createTextPreset,
@@ -139,6 +139,7 @@ function createApi(): STBaiBaiImageApi {
     deleteImage: (path: string) => deleteImage(path),
     parsePrompt: (raw: string) => parsePrompt(raw),
     listPromptPresets: () => listPromptPresets(),
+    createPromptPreset: (preset) => createPromptPreset(preset),
     listArtists: () => listArtists(),
     listTextPresets: () => listTextPresets(),
     generateText: (request: PublicGenerateTextRequest, options?: { signal?: AbortSignal }) =>

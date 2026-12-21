@@ -313,6 +313,24 @@ export interface PublicPromptPreset {
   mode: 'single' | 'comic';
 }
 
+export interface PublicPromptPresetImportEntry {
+  id?: string;
+  name: string;
+  enabled?: boolean;
+  role?: 'system' | 'user' | 'assistant';
+  kind?: 'text' | 'marker';
+  content?: string;
+  markerKey?: 'charCard' | 'persona' | 'worldInfo' | 'library' | 'history' | 'target' | 'request';
+}
+
+export interface PublicPromptPresetImport {
+  id: string;
+  name: string;
+  backend?: BackendId;
+  mode?: 'single' | 'comic';
+  entries: PublicPromptPresetImportEntry[];
+}
+
 /** 画师串的只读摘要。仅 NAI 有；ComfyUI 返回空数组。 */
 export interface PublicArtistPreset {
   id: string;
@@ -605,6 +623,8 @@ export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三
   parsePrompt(raw: string): PublicParsedPrompt;
   /** 列可用的提示词预设（内置 + 用户自定义）。 */
   listPromptPresets(): PublicPromptPreset[];
+  /** 导入或覆盖一套用户自定义生图预设；返回保存后的摘要。 */
+  createPromptPreset(preset: PublicPromptPresetImport): PublicPromptPreset;
   /** 列可用的画师串（内置 + 用户自定义）；ComfyUI 下为空数组。 */
   listArtists(): PublicArtistPreset[];
   /** 列可用的文字预设（内置 + 用户自定义）。 */
