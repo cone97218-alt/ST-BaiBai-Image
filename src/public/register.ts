@@ -16,6 +16,8 @@ import {
   parsePrompt,
 } from './api';
 import { createPromptPreset, generateFromRecipe, listArtists, listPromptPresets } from './recipe';
+import { augmentNaiEmotion, inpaintNaiImage } from '@/backends/naiTools';
+import { settings } from '@/state/settings';
 import { generateText, listTextPresets } from './text';
 import {
   createTextPreset,
@@ -140,6 +142,35 @@ function createApi(): STBaiBaiImageApi {
     parsePrompt: (raw: string) => parsePrompt(raw),
     listPromptPresets: () => listPromptPresets(),
     createPromptPreset: (preset) => createPromptPreset(preset),
+    augmentEmotion: (request, options) =>
+      augmentNaiEmotion(
+        settings.nai,
+        {
+          image: request.image,
+          emotion: request.emotion,
+          prompt: request.prompt,
+          width: request.width || 832,
+          height: request.height || 1216,
+          defry: request.defry,
+        },
+        options?.signal,
+      ),
+    inpaintImage: (request, options) =>
+      inpaintNaiImage(
+        settings.nai,
+        {
+          image: request.image,
+          mask: request.mask,
+          prompt: request.prompt,
+          negative: request.negative,
+          width: request.width || 832,
+          height: request.height || 1216,
+          strength: request.strength,
+          noise: request.noise,
+          seed: request.seed,
+        },
+        options?.signal,
+      ),
     listArtists: () => listArtists(),
     listTextPresets: () => listTextPresets(),
     generateText: (request: PublicGenerateTextRequest, options?: { signal?: AbortSignal }) =>

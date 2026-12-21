@@ -625,6 +625,33 @@ export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三
   listPromptPresets(): PublicPromptPreset[];
   /** 导入或覆盖一套用户自定义生图预设；返回保存后的摘要。 */
   createPromptPreset(preset: PublicPromptPresetImport): PublicPromptPreset;
+  /** 后台接口：NAI 导演工具（Emotion 改表情）。 */
+  augmentEmotion(
+    request: {
+      image: string;
+      emotion: string;
+      prompt?: string;
+      width?: number;
+      height?: number;
+      defry?: number;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ base64: string; mime: string }>;
+  /** 后台接口：NAI 局部重绘（Inpaint）。 */
+  inpaintImage(
+    request: {
+      image: string;
+      mask: string;
+      prompt: string;
+      negative?: string;
+      width?: number;
+      height?: number;
+      strength?: number;
+      noise?: number;
+      seed?: number;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<{ base64: string; mime: string }>;
   /** 列可用的画师串（内置 + 用户自定义）；ComfyUI 下为空数组。 */
   listArtists(): PublicArtistPreset[];
   /** 列可用的文字预设（内置 + 用户自定义）。 */
