@@ -1,6 +1,9 @@
 /**
- * 检测更新:对比本地版本与远端 GitHub 仓库 manifest.json 的版本,
+ * 检测更新:对比本地版本与 Cloudflare 热更新中心(st-scripts-hub)的 version.json 版本,
  * 有新版本则提示用户,确认后走 ST 扩展更新 API 自动更新并刷新。
+ *
+ * 仓库已转为私有,raw.githubusercontent.com 读不到 manifest.json(404);
+ * 远端版本统一从 Cloudflare Worker + D1 的 version.json 读取(由 _hub/publish.mjs 发布时写入 version)。
  */
 
 import { getContext } from '@/st/context';
@@ -8,7 +11,7 @@ import { PLUGIN_VERSION } from '@/version';
 import { reactive } from 'vue';
 
 const CURRENT_VERSION = PLUGIN_VERSION;
-const REMOTE_MANIFEST_URL = 'https://raw.githubusercontent.com/cone97218-alt/ST-BaiBai-Image/main/manifest.json';
+const REMOTE_VERSION_URL = 'https://st-scripts-hub.dday9511.workers.dev/ST-BaiBai-Image/version.json';
 
 export const updateState = reactive({
   current: CURRENT_VERSION,
@@ -39,14 +42,14 @@ async function readRemoteVersion(): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(`${REMOTE_MANIFEST_URL}?t=${Date.now()}`, {
+      const response = await fetch(`${REMOTE_VERSION_URL}?t=${Date.now()}`, {
         method: 'GET',
         cache: 'no-store',
         signal: controller.signal,
       });
       if (!response.ok) return '';
-      const manifest = (await response.json()) as { version?: string };
-      return String(manifest.version ?? '').trim();
+      const info = (await response.json()) as { version?: string };
+      return String(info.version ?? '').trim();
     } finally {
       clearTimeout(timer);
     }
