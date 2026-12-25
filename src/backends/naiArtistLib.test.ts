@@ -3,7 +3,7 @@ import { matchArtist, planArtistRemoval } from '@/backends/naiArtistLib';
 import type { NaiArtistPreset } from '@/state/settings';
 
 function preset(id: string, name = id, prompt = ''): NaiArtistPreset {
-  return { id, name, prompt, quality: '', negative: '' };
+  return { id, name, prompt, quality: '', negative: '', sampler: '' };
 }
 
 describe('matchArtist', () => {
@@ -28,6 +28,7 @@ describe('matchArtist', () => {
       prompt: 'artist:wlop',
       quality: '',
       negative: '',
+      sampler: '',
     };
     expect(matchArtist(p, '水彩')).toBe(true);
     expect(matchArtist(p, '赛博')).toBe(true);

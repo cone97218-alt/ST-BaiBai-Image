@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { matchArtist, planArtistRemoval } from '@/backends/naiArtistLib';
-import { BUILTIN_NAI_ARTISTS } from '@/backends/nai';
-import BbiTextarea from '@/components/BbiTextarea.vue';
+import { BUILTIN_NAI_ARTISTS, naiPresetBindingSnapshot } from '@/backends/nai';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
+import NaiPresetFields from '@/pages/backend/panels/NaiPresetFields.vue';
 import { makeJpegThumbnail, readFileAsDataUrl } from '@/st/imageFile';
 import { ARTIST_PREVIEW_FOLDER, deleteUserImage, uploadUserImage } from '@/st/images';
-import { newNaiArtist, settings, type NaiArtistPreset } from '@/state/settings';
+import { cloneNaiArtist, newNaiArtist, settings, type NaiArtistPreset } from '@/state/settings';
 
 /**
  * 画师串库管理器(NAI 面板「管理」按钮唤起)。
@@ -17,11 +17,15 @@ import { newNaiArtist, settings, type NaiArtistPreset } from '@/state/settings';
  * 勾选批量删除、逐条编辑/复制/删除。
  *
  * 交互约定:
+ * - 整屏工作台布局(ModalMask fullscreen),网格区独立滚动;
  * - 点卡片主体 = 启用该条(再点当前条 = 停用,回「不使用」);
  * - 左上角勾选框 = 管理态多选,只服务于批量删除,与启用状态无关;
  * - 内置条(bi_*)随插件版本更新,只读:无勾选框、不可删改,「复制」是唯一自定义入口;
+ * - 「编辑预设」弹窗内用共享字段组件维护整包参数(画师串、正/负面词、模型、采样参数);
+ *   新建条目时自动承接当前生效的整包配置;
  * - 预览图上传后压成最长边 512 的 jpeg,落 user/images/柏宝绘_画师串/<条目id>.jpg,
  *   路径记在条目 previewPath 上,不维护额外索引;换图同名覆盖,删条目时连带删文件。
+ *   卡片用固定 4:3 裁切,编辑弹窗用固定高度舞台 contain 显示,长图不会撑长界面。
  */
 
 const props = defineProps<{ open: boolean }>();
@@ -97,6 +101,8 @@ function toggleSelectAllFiltered() {
 /** 新建:入库 + 设为当前 + 直接开编辑弹窗,一步到位。 */
 function addArtist() {
   const preset = newNaiArtist(`画师串 ${settings.nai.artistPresets.length + 1}`);
+  // 新建即自动承接当前生效的整包参数(提示词、模型、采样参数与 Vibe;全局默认设置本身不变)
+  Object.assign(preset, naiPresetBindingSnapshot(settings.nai));
   settings.nai.artistPresets.push(preset);
   settings.nai.activeArtistId = preset.id;
   openEdit({ preset, builtin: false });
@@ -107,15 +113,7 @@ function addArtist() {
  * 也不切换当前条:管理器里复制常用于批量攒变体,启用哪条由用户点卡片明示。
  */
 function duplicate(item: ManagerItem) {
-  const src = item.preset;
-  const preset: NaiArtistPreset = {
-    id: newNaiArtist().id,
-    name: `${src.name} 副本`,
-    desc: src.desc ?? '',
-    prompt: src.prompt,
-    quality: src.quality,
-    negative: src.negative,
-  };
+  const preset = cloneNaiArtist(item.preset);
   settings.nai.artistPresets.push(preset);
   toastr.success(`已复制为「${preset.name}」`, '画师串');
 }
@@ -247,28 +245,44 @@ async function confirmDelete() {
 
 /* ============ 编辑/查看弹窗(内置条只读) ============ */
 
+/** 编辑中的条目与草稿:草稿深拷贝一份,「完成」才写回 preset,「取消」丢弃改动。 */
 const editItem = ref<ManagerItem | null>(null);
-const editName = ref('');
-const editDesc = ref('');
-const editPrompt = ref('');
+const editDraft = ref<NaiArtistPreset | null>(null);
 
 function openEdit(item: ManagerItem) {
   editItem.value = item;
-  editName.value = item.preset.name;
-  editDesc.value = item.preset.desc ?? '';
-  editPrompt.value = item.preset.prompt;
+  editDraft.value = {
+    ...item.preset,
+    ...(Array.isArray(item.preset.vibes)
+      ? { vibes: item.preset.vibes.map(v => ({ ...v })) }
+      : {}),
+  };
 }
 
 function closeEdit() {
   editItem.value = null;
+  editDraft.value = null;
 }
 
 function saveEdit() {
   const item = editItem.value;
-  if (!item || item.builtin) return; // 内置只读(按钮已隐藏,双保险)
-  item.preset.name = editName.value.trim();
-  item.preset.desc = editDesc.value.trim();
-  item.preset.prompt = editPrompt.value;
+  const draft = editDraft.value;
+  if (!item || item.builtin || !draft) return; // 内置只读(按钮已隐藏,双保险)
+  const target = item.preset;
+  target.name = draft.name.trim();
+  target.desc = (draft.desc ?? '').trim();
+  target.prompt = draft.prompt;
+  target.quality = draft.quality;
+  target.negative = draft.negative;
+  target.sampler = draft.sampler;
+  target.model = draft.model ?? '';
+  target.noiseSchedule = draft.noiseSchedule ?? '';
+  target.steps = typeof draft.steps === 'number' ? draft.steps : null;
+  target.scale = typeof draft.scale === 'number' ? draft.scale : null;
+  target.cfgRescale = typeof draft.cfgRescale === 'number' ? draft.cfgRescale : null;
+  target.seed = typeof draft.seed === 'number' ? draft.seed : null;
+  target.varietyBoost = typeof draft.varietyBoost === 'boolean' ? draft.varietyBoost : null;
+  if (Array.isArray(draft.vibes)) target.vibes = draft.vibes.map(v => ({ ...v }));
   closeEdit();
 }
 
@@ -282,10 +296,10 @@ function duplicateFromEdit() {
 </script>
 
 <template>
-  <ModalMask :open="open" @close="close">
-    <div class="bbi-modal am-modal" role="dialog" aria-modal="true" aria-label="画师串库">
+  <ModalMask :open="open" fullscreen @close="close">
+    <div class="bbi-modal am-modal" role="dialog" aria-modal="true" aria-label="绘画预设库">
       <header class="bbi-modal-head">
-        <span class="bbi-modal-title">画师串库</span>
+        <span class="bbi-modal-title">绘画预设库</span>
         <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="close">
           <Icon name="close" />
         </button>
@@ -430,7 +444,7 @@ function duplicateFromEdit() {
                 <button
                   class="am-op"
                   type="button"
-                  title="复制为我的画师串"
+                  title="复制为我的预设"
                   aria-label="复制"
                   @click="duplicate(item)"
                 >
@@ -479,34 +493,37 @@ function duplicateFromEdit() {
     </template>
   </ConfirmDialog>
 
-  <!-- 编辑/查看:名称 + 内容 + 预览图;绑定的正/负面词仍在面板里随「当前条」编辑 -->
+  <!-- 编辑/查看:名称/备注/预览图 + 整包预设字段(画师串、正/负面词、模型、采样参数) -->
   <ModalMask :open="!!editItem" top-layer @close="closeEdit">
     <div
-      v-if="editItem"
+      v-if="editItem && editDraft"
       class="bbi-modal am-edit"
       role="dialog"
       aria-modal="true"
-      :aria-label="editItem.builtin ? '查看画师串' : '编辑画师串'"
+      :aria-label="editItem.builtin ? '查看预设' : '编辑预设'"
     >
       <header class="bbi-modal-head">
-        <span class="bbi-modal-title">{{ editItem.builtin ? '查看画师串(内置)' : '编辑画师串' }}</span>
+        <span class="bbi-modal-title">{{ editItem.builtin ? '查看预设（内置）' : '编辑预设' }}</span>
         <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="closeEdit">
           <Icon name="close" />
         </button>
       </header>
 
-      <div
-        class="am-edit-preview"
-        @dragover.prevent
-        @drop.stop.prevent="!editItem.builtin && onDropPreview(editItem.preset, $event)"
-      >
-        <img
-          v-if="editItem.preset.previewPath"
-          class="am-edit-thumb"
-          :src="previewSrc(editItem.preset)"
-          :alt="editItem.preset.name"
-        />
-        <div v-else class="am-edit-thumb am-edit-thumb--empty"><Icon name="generate" /></div>
+      <div class="am-edit-preview">
+        <!-- 固定高度的预览舞台:长图按比例缩放完整显示,绝不把弹窗/整页撑长 -->
+        <div
+          class="am-edit-stage"
+          @dragover.prevent
+          @drop.stop.prevent="!editItem.builtin && onDropPreview(editItem.preset, $event)"
+        >
+          <img
+            v-if="editItem.preset.previewPath"
+            class="am-edit-img"
+            :src="previewSrc(editItem.preset)"
+            :alt="editItem.preset.name"
+          />
+          <div v-else class="am-edit-empty"><Icon name="generate" /></div>
+        </div>
         <div v-if="!editItem.builtin" class="am-edit-preview-ops">
           <button
             class="bbi-btn bbi-btn-sm"
@@ -525,6 +542,7 @@ function duplicateFromEdit() {
           >
             <Icon name="trash" :size="12" /> 移除预览图
           </button>
+          <span class="am-edit-drop-hint">也可把图片拖到上方预览区</span>
         </div>
       </div>
 
@@ -533,9 +551,9 @@ function duplicateFromEdit() {
         <input
           class="bbi-input"
           type="text"
-          v-model="editName"
+          v-model="editDraft.name"
           :readonly="editItem.builtin"
-          placeholder="画师串名称"
+          placeholder="预设名称"
           spellcheck="false"
         />
       </div>
@@ -545,38 +563,22 @@ function duplicateFromEdit() {
         <input
           class="bbi-input"
           type="text"
-          v-model="editDesc"
+          v-model="editDraft.desc"
           :readonly="editItem.builtin"
           placeholder="画风特点、适用场景或推荐搭配等备注说明"
           spellcheck="false"
         />
       </div>
 
-      <div class="bbi-modal-field">
-        <span class="bbi-modal-label">画师串(拼在正向提示词最前面)</span>
-        <BbiTextarea
-          v-model="editPrompt"
-          :rows="4"
-          :max-rows="12"
-          mono
-          :readonly="editItem.builtin"
-          placeholder="artist:xxx, artist:yyy"
-        />
-      </div>
-
-      <p class="bbi-modal-label">
-        绑定的正面质量词「{{ editItem.preset.quality.trim() ? '已设置' : '未设置' }}」、负面提示词「{{
-          editItem.preset.negative.trim() ? '已设置' : '未设置'
-        }}」;要改它们,先在面板里把这条设为当前画师串,再点提示词区的对应行。
-      </p>
+      <NaiPresetFields :preset="editDraft" :readonly="editItem.builtin" />
 
       <footer class="bbi-modal-foot">
         <button class="bbi-btn" type="button" @click="toggleActive(editItem)">
-          {{ editItem.preset.id === activeId ? '停用这条' : '设为当前画师串' }}
+          {{ editItem.preset.id === activeId ? '停用这条' : '设为当前预设' }}
         </button>
         <template v-if="editItem.builtin">
           <button class="bbi-btn" type="button" @click="duplicateFromEdit">
-            <Icon name="copy" /> 复制为我的画师串
+            <Icon name="copy" /> 复制为我的预设
           </button>
           <span class="bbi-modal-foot-spacer"></span>
           <button class="bbi-btn bbi-btn-primary" type="button" @click="closeEdit">关闭</button>
@@ -600,19 +602,45 @@ function duplicateFromEdit() {
 </template>
 
 <style scoped>
-/* 管理器弹窗:比通用弹窗宽一档装卡片网格;固定高度,网格区内滚,头/工具条/底栏钉住。
-   .bbi-modal 默认 overflow-y:auto,这里改为 hidden,滚动交给 .am-scroll。 */
+/* 管理器弹窗:整屏工作台(ModalMask fullscreen 去掉遮罩内边距),自己钉死视口;
+   头/工具条/批量条/底栏钉住,网格区滚动。
+   不用 inset 简写:与 base.css 同口径,部分移动端 WebView 不认 shorthand,会整块空白。 */
 .am-modal {
-  max-width: 760px;
-  height: 86vh;
-  height: 86dvh;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bbi-bg);
+}
+
+/* 基础 .bbi-modal-head 的负边距是给带 18px 内边距的小弹窗做的;整屏内边距压成 0 后
+   按整屏重写:取消 sticky/负边距,并顶上手机安全区。 */
+.am-modal .bbi-modal-head {
+  position: relative;
+  top: 0;
+  margin: 0;
+  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  flex: none;
 }
 
 .am-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
+  padding: 2px 14px 10px;
 }
 .am-search {
   flex: 1 1 auto;
@@ -630,7 +658,9 @@ function duplicateFromEdit() {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
   flex-wrap: wrap;
+  margin: 0 14px 8px;
   padding: 6px 10px;
   border-radius: var(--bbi-radius-sm);
   background: var(--bbi-accent-soft);
@@ -649,13 +679,16 @@ function duplicateFromEdit() {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: 0 14px;
 }
 
 .am-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-  gap: 10px;
-  padding: 2px 2px 6px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 2px 2px 10px;
 }
 
 .am-empty {
@@ -691,16 +724,26 @@ function duplicateFromEdit() {
   background: var(--bbi-accent-soft);
 }
 
-/* 预览图区:固定 4:3,占位与实图同几何,卡片高度才齐 */
+/* 预览图区:固定 4:3,占位与实图同几何,卡片高度才齐。
+   overflow:hidden + 图片绝对定位是长图不撑爆布局的关键:
+   图片脱离文档流后无法用固有高度顶大卡片/网格行(min-height:auto 的经典坑)。 */
 .am-art {
   position: relative;
   aspect-ratio: 4 / 3;
+  min-height: 0;
+  overflow: hidden;
   background: var(--bbi-surface-2);
 }
 .am-art-img {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
   display: block;
 }
 .am-art-empty {
@@ -856,6 +899,31 @@ function duplicateFromEdit() {
   min-height: 2.9em;
 }
 
+/* 预设打包摘要:采样器 + 是否绑定正/负面词的轻量小胶囊 */
+.am-pkg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.am-chip {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: var(--bbi-radius-pill);
+  border: 1px solid var(--bbi-line);
+  background: var(--bbi-surface);
+  color: var(--bbi-ink-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.am-chip.is-set {
+  color: var(--bbi-accent);
+  background: var(--bbi-accent-soft);
+  border-color: transparent;
+}
+
 .am-ops {
   display: flex;
   gap: 4px;
@@ -889,6 +957,9 @@ function duplicateFromEdit() {
 
 .am-foot {
   align-items: center;
+  flex: none;
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--bbi-line);
 }
 .am-foot-hint {
   font-size: 12px;
@@ -900,22 +971,34 @@ function duplicateFromEdit() {
 
 /* —— 编辑/查看弹窗 —— */
 .am-edit {
-  max-width: 560px;
+  max-width: 600px;
 }
 .am-edit-preview {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
 }
-.am-edit-thumb {
-  width: 112px;
-  height: 84px;
-  object-fit: cover;
-  border-radius: var(--bbi-radius-sm);
+/* 固定高度的预览舞台:长图/超宽图都按比例缩放进框内(contain),不改变弹窗高度 */
+.am-edit-stage {
+  position: relative;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   border: 1px solid var(--bbi-line);
+  border-radius: var(--bbi-radius-sm);
   background: var(--bbi-surface-2);
 }
-.am-edit-thumb--empty {
+.am-edit-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.am-edit-empty {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -924,8 +1007,32 @@ function duplicateFromEdit() {
 }
 .am-edit-preview-ops {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.am-edit-drop-hint {
+  font-size: 11.5px;
+  color: var(--bbi-ink-muted);
+}
+.am-edit-hint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--bbi-ink-muted);
+}
+/* 回落值只占一行,超长省略(完整内容看 title 提示) */
+.am-edit-fallback {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bbi-ink-soft);
+}
+.am-edit-select {
+  width: 100%;
 }
 
 /* 危险按钮:与设置页/ConfirmDialog 同一口径,scoped 不跨组件故补一份 */
@@ -960,13 +1067,15 @@ function duplicateFromEdit() {
 }
 
 @media (max-width: 640px) {
-  .am-modal {
-    max-width: 100%;
-  }
   .am-grid {
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
   }
-  .am-foot-hint {
+  .am-edit-stage {
+    height: 160px;
+  }
+  .am-foot-hint,
+  .am-edit-drop-hint {
     display: none;
   }
 }

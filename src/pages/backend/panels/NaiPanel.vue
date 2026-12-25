@@ -18,10 +18,11 @@ import {
   isNai5,
   naiDefaultQualityTags,
   naiDefaultUndesired,
-  naiSamplers,
+  naiModel,
+  naiPresetBindingSnapshot,
   naiSupportsVibes,
-  NAI_NOISE_SCHEDULES,
   parseNaiv4vibe,
+  resolveNaiPreset,
   testNaiConnection,
   vibeModelKey,
 } from '@/backends/nai';
@@ -54,10 +55,12 @@ import BbiTextarea from '@/components/BbiTextarea.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
+import NaiPresetFields from '@/pages/backend/panels/NaiPresetFields.vue';
 import { getContext } from '@/st/context';
 import {
   activeNaiArtist,
   activeNaiEndpoint,
+  cloneNaiArtist,
   effectiveNai,
   isOfficialNaiEndpoint,
   newNaiArtist,
@@ -204,8 +207,20 @@ function confirmRemoveEndpoint() {
  */
 const artist = computed<NaiArtistPreset | null>(() => activeNaiArtist());
 
-/** 当前是否 V5 模型:控制画师串编辑区的 V5 差异提醒。 */
-const isV5Model = computed(() => isNai5(settings.nai.model));
+/** 当前实际生效的模型(预设绑定 → 渠道默认):Vibe 编码、自动 tag 规范与默认词回落都跟它走。 */
+const effectiveModel = computed(() => naiModel(settings.nai));
+
+/** 当前实际生效的整包设置(折叠区摘要与默认词回落说明用)。 */
+const effectiveNaiSettings = computed(() => resolveNaiPreset(settings.nai));
+
+/** 当前生效模型是否为 NAI 5(画师串折叠区里的 V5 差异提醒用)。 */
+const isV5Model = computed(() => isNai5(effectiveModel.value));
+
+/** 当前生效模型的显示名(模型与采样参数折叠区摘要用)。 */
+const effectiveModelLabel = computed(() => {
+  const m = effectiveNaiSettings.value.model;
+  return NAI_MODELS.find(x => x.value === m)?.label ?? m;
+});
 
 /** 「不使用」的下拉值。preset id 恒为 art_* / bi_* 形状,空串不会与任何一条相撞,无需装箱。 */
 const NO_ARTIST = '';
@@ -260,6 +275,8 @@ function commitRenameArtist() {
 
 function addArtist() {
   const preset = newNaiArtist(`画师串 ${settings.nai.artistPresets.length + 1}`);
+  // 新建即自动绑定当前全局正/负面提示词与采样器(全局默认设置本身不变)
+  Object.assign(preset, naiPresetBindingSnapshot(settings.nai));
   settings.nai.artistPresets.push(preset);
   settings.nai.activeArtistId = preset.id;
 }
@@ -267,17 +284,8 @@ function addArtist() {
 function duplicateArtist() {
   const src = artist.value;
   if (!src) return;
-  // 只换 id 与名字;id 生成仍由 settings 统一口径。
-  // 内置配方也走这里:复制出来的副本是普通用户条目,随便改——这是内置条唯一的自定义路径。
-  // 显式逐字段拷贝,不带 previewPath:预览文件随原条目删除,共指一个路径会让副本日后破图。
-  const preset: NaiArtistPreset = {
-    id: newNaiArtist().id,
-    name: `${src.name} 副本`,
-    desc: src.desc ?? '',
-    prompt: src.prompt,
-    quality: src.quality,
-    negative: src.negative,
-  };
+  // 内置预设也走这里:复制出来的副本是普通用户条目,整包参数都能改
+  const preset = cloneNaiArtist(src);
   settings.nai.artistPresets.push(preset);
   settings.nai.activeArtistId = preset.id;
 }
@@ -326,7 +334,7 @@ const chatu8ActiveRef = computed(() => artistImportResult.value?.plans.find(p =>
 
 function openArtistImport() {
   const chatu8 = getContext()?.extensionSettings?.[CHATU8_SETTINGS_KEY];
-  artistImportResult.value = importArtistsFromChatu8(settings.nai.artistPresets, chatu8, settings.nai.model);
+  artistImportResult.value = importArtistsFromChatu8(settings.nai.artistPresets, chatu8, effectiveModel.value);
   switchActiveArtist.value = true;
   artistImportOpen.value = true;
 }
@@ -361,51 +369,49 @@ function runArtistImport() {
   artistImportResult.value = null;
 }
 
-/* ============ 提示词:正/负面词分两级——画师串绑定值 → 渠道覆盖值 → 内置默认 ============ */
+/* ============ 提示词:正/负面词分两级——预设绑定值 → 渠道覆盖值 → 内置默认 ============ */
 
 /**
- * 一条正/负面词的编辑目标;渠道级与画师串绑定级共用同一个弹窗。
+ * 一条正/负面词的编辑目标;默认参数(渠道级)与预设绑定级共用同一个弹窗。
  *
  * fallback = 留空时跟随的下一级取值(渠道级 → 模型官方词;绑定级 → 渠道值 → 官方词)。
  * 打开弹窗预填它——框里空着就是把「看不到实际生效了什么」的老问题原地搬家;
- * 保存时与回落一致就存空串(与设置页 saveTagPrompt 同口径:不把下一级的值冗余存进来,
- * 保留「跟随」语义,下一级变了能跟着变)。
- *
- * fallback 必须是函数而非常量:它随 settings.nai.model / 渠道覆盖值变,要在读取时才求值。
+ * 保存时与回落一致就存空串(不把下一级的值冗余存进来,保留「跟随」语义,下一级变了能跟着变)。
+ * fallback 必须是函数而非常量:它随当前模型 / 渠道覆盖值变,要在读取时才求值。
  */
 interface NaiPromptTarget {
   key: 'quality' | 'negative';
   label: string;
   hint: string;
-  /** 内置配方的绑定位只读:弹窗纯查看,不给保存(写进模块常量就糟了)。 */
+  /** 内置预设的绑定位只读:弹窗纯查看,不给保存(写进模块常量就糟了)。 */
   readonly?: boolean;
   fallback: () => string;
   read: () => string;
   write: (v: string) => void;
 }
 
-/** 渠道级两条:画师串未绑定对应字段时生效,再留空则按模型取官方词。 */
+/** 默认提示词两条:预设未绑定对应字段时生效,再留空则按模型取官方词。 */
 const CHANNEL_PROMPT_TARGETS: NaiPromptTarget[] = [
   {
     key: 'quality',
-    label: '正面质量词',
-    hint: '拼在画面 tag 之后(整体顺序:画师串 → 画面 tag → 质量词)。画师串里设置了质量词时,会用画师串那份,这里的不生效。',
-    fallback: () => naiDefaultQualityTags(settings.nai.model),
+    label: '默认正面质量词',
+    hint: '拼在画面 tag 之后(整体顺序:画师串 → 画面 tag → 质量词)。预设里绑定了正面提示词时,会用预设那份,这里的不生效。',
+    fallback: () => naiDefaultQualityTags(effectiveModel.value),
     read: () => settings.nai.qualityTags,
     write: v => (settings.nai.qualityTags = v),
   },
   {
     key: 'negative',
-    label: '负面提示词',
-    hint: '留空 = 按模型取官方负面词;要额外排除什么,直接往这一份里接。画师串里设置了负面词时,会用画师串那份,这里的不生效。',
-    fallback: () => naiDefaultUndesired(settings.nai.model),
+    label: '默认负面提示词',
+    hint: '留空 = 按当前模型取官方负面词;要额外排除什么,直接往这一份里接。预设里绑定了负面提示词时,会用预设那份,这里的不生效。',
+    fallback: () => naiDefaultUndesired(effectiveModel.value),
     read: () => settings.nai.undesiredContent,
     write: v => (settings.nai.undesiredContent = v),
   },
 ];
 
 /**
- * 当前画师串的两个绑定位;read/write 直接落在选中条目上(settings 是 reactive,就地编辑)。
+ * 当前预设的两个绑定位;read/write 直接落在选中条目上(settings 是 reactive,就地编辑)。
  * 只在真的选中了一条时存在(选「不使用」时没有绑定对象,列表整个不渲染)。
  */
 const artistBoundTargets = computed<NaiPromptTarget[]>(() => {
@@ -415,12 +421,13 @@ const artistBoundTargets = computed<NaiPromptTarget[]>(() => {
   return [
     {
       key: 'quality',
-      label: '正面质量词',
+      label: '正面提示词',
       readonly,
       hint: readonly
-        ? '内置画师串的绑定位随插件版本更新,不可改;复制为我的画师串后可自定义。留空 = 用渠道级设置(渠道级也留空,则按模型取官方词)。'
-        : '这份质量词随当前画师串一起切换。留空 = 用渠道级设置(渠道级也留空,则按模型取官方词)。',
-      fallback: () => settings.nai.qualityTags.trim() || naiDefaultQualityTags(settings.nai.model),
+        ? '内置预设的绑定位随插件版本更新,不可改;复制为我的预设后可自定义。留空 = 用默认参数里的默认正面质量词(也留空则按模型取官方词)。'
+        : '这份正面提示词随当前预设一起切换。留空 = 用默认参数里的默认正面质量词(也留空则按模型取官方词)。',
+      fallback: () =>
+        settings.nai.qualityTags.trim() || naiDefaultQualityTags(effectiveModel.value),
       read: () => a.quality,
       write: v => (a.quality = v),
     },
@@ -429,10 +436,10 @@ const artistBoundTargets = computed<NaiPromptTarget[]>(() => {
       label: '负面提示词',
       readonly,
       hint: readonly
-        ? '内置画师串的绑定位随插件版本更新,不可改;复制为我的画师串后可自定义。留空 = 用渠道级设置(渠道级也留空,则按模型取官方负面词)。'
-        : '这份负面词随当前画师串一起切换。留空 = 用渠道级设置(渠道级也留空,则按模型取官方负面词)。',
+        ? '内置预设的绑定位随插件版本更新,不可改;复制为我的预设后可自定义。留空 = 用默认参数里的默认负面提示词(也留空则按模型取官方负面词)。'
+        : '这份负面提示词随当前预设一起切换。留空 = 用默认参数里的默认负面提示词(也留空则按模型取官方负面词)。',
       fallback: () =>
-        settings.nai.undesiredContent.trim() || naiDefaultUndesired(settings.nai.model),
+        settings.nai.undesiredContent.trim() || naiDefaultUndesired(effectiveModel.value),
       read: () => a.negative,
       write: v => (a.negative = v),
     },
@@ -444,7 +451,7 @@ function isTargetCustom(target: NaiPromptTarget): boolean {
   return target.read().trim().length > 0;
 }
 
-/** 当前画师串是否绑定了该字段——绑定时渠道值被覆盖,渠道列表的徽标要说出这件事。 */
+/** 当前预设是否绑定了该字段——绑定时默认参数里的值被覆盖,列表徽标要说出这件事。 */
 function isShadowedByArtist(key: NaiPromptTarget['key']): boolean {
   const a = artist.value;
   if (!a) return false;
@@ -457,7 +464,7 @@ const naiPromptDraft = ref('');
 
 function openNaiPrompt(target: NaiPromptTarget) {
   editingNaiPrompt.value = target;
-  // 已自定义→载入用户内容;未自定义→预填下一级回落值,方便直接在其上改
+  // 已自定义→载入用户内容;未自定义→预填下一级回落值(默认有内容,方便直接在其上改)
   naiPromptDraft.value = target.read().trim() || target.fallback();
 }
 function closeNaiPrompt() {
@@ -466,7 +473,7 @@ function closeNaiPrompt() {
 }
 function saveNaiPrompt() {
   const target = editingNaiPrompt.value;
-  if (!target || target.readonly) return; // 内置配方的绑定位只读(按钮已隐藏,双保险)
+  if (!target || target.readonly) return; // 内置预设的绑定位只读(按钮已隐藏,双保险)
   const v = naiPromptDraft.value.trim();
   target.write(v === target.fallback().trim() ? '' : naiPromptDraft.value);
   closeNaiPrompt();
@@ -485,20 +492,9 @@ const vibeImportInput = ref<HTMLInputElement | null>(null);
 
 let vibeSeq = 0;
 
-/** 当前模型的 vibe 编码 key;vibe 缺此 key 时生成会被跳过,列表里给「补编码」入口。 */
-const currentVibeKey = computed(() => vibeModelKey(settings.nai.model));
-const vibesSupported = computed(() => naiSupportsVibes(settings.nai.model));
-const samplerOptions = computed(() => naiSamplers(settings.nai.model));
-
-/** BbiSelect 的 modelValue 是 string,而 nai.model 是字面量联合;这层 get/set 只为搭桥。
- *  写入前对一遍 NAI_MODELS:下拉本就只发合法值,但少了这句类型断言就是空口无凭。 */
-const modelSel = computed<string>({
-  get: () => settings.nai.model,
-  set: v => {
-    const hit = NAI_MODELS.find(m => m.value === v);
-    if (hit) settings.nai.model = hit.value;
-  },
-});
+/** 当前生效模型的 vibe 编码 key;vibe 缺此 key 时生成会被跳过,列表里给「补编码」入口。 */
+const currentVibeKey = computed(() => vibeModelKey(effectiveModel.value));
+const vibesSupported = computed(() => naiSupportsVibes(effectiveModel.value));
 
 /** 生成 vibe 列表缩略图(最长边 96px 的 jpeg dataURL);失败回空串,由入库方按「无缩略图」处理。 */
 async function makeThumbnail(dataUrl: string): Promise<string> {
@@ -519,7 +515,7 @@ async function makeThumbnail(dataUrl: string): Promise<string> {
 async function encodeVibeGated(imageBase64: string): Promise<string> {
   const release = await acquireNaiSlot();
   try {
-    return await encodeVibeImage(effectiveNai(), imageBase64, settings.nai.model);
+    return await encodeVibeImage(effectiveNai(), imageBase64, effectiveModel.value);
   } finally {
     release();
   }
@@ -560,7 +556,7 @@ async function onVibeFileChange(event: Event) {
         true,
       ),
     );
-    toastr.success(`已按 ${settings.nai.model} 编码并加入 Vibe 库`, 'Vibe');
+    toastr.success(`已按 ${effectiveModel.value} 编码并加入 Vibe 库`, 'Vibe');
   } catch (error) {
     toastr.error(errorMessage(error), 'Vibe 编码失败');
   } finally {
@@ -582,7 +578,7 @@ async function reencodeVibe(vibe: NaiVibe) {
     vibe.thumbnailPath = paths.thumbnailPath;
     vibe.modelKeys = Object.keys(data.encodings);
     vibe.fingerprint = vibeFingerprint(data.encodings);
-    toastr.success(`「${vibe.name}」已补 ${settings.nai.model} 编码`, 'Vibe');
+    toastr.success(`「${vibe.name}」已补 ${effectiveModel.value} 编码`, 'Vibe');
   } catch (error) {
     toastr.error(errorMessage(error), 'Vibe 编码失败');
   } finally {
@@ -645,25 +641,69 @@ function toggleGroup(key: string) {
   collapsedGroups.value = next;
 }
 
+/* —— 预设绑定 Vibe:自定义预设启用时,启用勾选与强度写入该预设的 vibes 绑定;
+   未选预设/内置只读预设则写全局默认配置。首次操作时从全局启用状态快照一份,之后独立。 —— */
+const effectiveVibes = computed(() => resolveNaiPreset(settings.nai).vibes);
+
+function ensurePresetVibeBindings(a: NaiArtistPreset): NonNullable<NaiArtistPreset['vibes']> {
+  if (!Array.isArray(a.vibes)) {
+    a.vibes = settings.nai.vibes
+      .filter(v => v.enabled)
+      .map(v => ({ id: v.id, strength: v.strength }));
+  }
+  return a.vibes;
+}
+
+/** 该 vibe 在当前配置下是否启用(预设绑定的集合优先;否则看库内全局 enabled)。 */
+function isVibeEnabled(vibe: NaiVibe): boolean {
+  const a = artist.value;
+  if (a && !isBuiltinArtist.value && Array.isArray(a.vibes)) {
+    return a.vibes.some(b => b.id === vibe.id);
+  }
+  return vibe.enabled;
+}
+
+/** 该 vibe 在当前配置下的强度(预设绑定了就用绑定强度,否则用库内强度)。 */
+function vibeStrength(vibe: NaiVibe): number {
+  const a = artist.value;
+  if (a && !isBuiltinArtist.value && Array.isArray(a.vibes)) {
+    return a.vibes.find(b => b.id === vibe.id)?.strength ?? vibe.strength;
+  }
+  return vibe.strength;
+}
+
+function toggleVibe(vibe: NaiVibe, enabled: boolean) {
+  const a = artist.value;
+  if (a && !isBuiltinArtist.value) {
+    const list = ensurePresetVibeBindings(a);
+    const index = list.findIndex(b => b.id === vibe.id);
+    if (enabled && index < 0) list.push({ id: vibe.id, strength: vibe.strength });
+    else if (!enabled && index >= 0) list.splice(index, 1);
+    return;
+  }
+  vibe.enabled = enabled;
+}
+
 function groupActive(group: VibeGroup): boolean {
-  return isGroupActive(group, settings.nai.vibes);
+  return isGroupActive(group, effectiveVibes.value);
 }
 
 /** 只开这组:清掉组外的勾选并开启本组。解决「换一套搭配」要逐条点的痛点。 */
 function soloGroup(group: VibeGroup) {
   const ids = new Set(group.all.map(v => v.id));
-  for (const vibe of settings.nai.vibes) vibe.enabled = ids.has(vibe.id);
+  for (const vibe of settings.nai.vibes) toggleVibe(vibe, ids.has(vibe.id));
 }
 
 /** 全开/全关只动本组,组外不碰——想叠加两组就各点一次「全开」。 */
 function setGroupEnabled(group: VibeGroup, enabled: boolean) {
-  for (const vibe of group.all) vibe.enabled = enabled;
+  for (const vibe of group.all) toggleVibe(vibe, enabled);
 }
 
-const enabledCount = computed(() => settings.nai.vibes.filter(v => v.enabled).length);
+const enabledCount = computed(() => effectiveVibes.value.filter(v => v.enabled).length);
 
 function groupEnabledCount(group: VibeGroup): number {
-  return group.all.filter(v => v.enabled).length;
+  const enabled = new Set(effectiveVibes.value.filter(v => v.enabled).map(v => v.id));
+  return group.all.filter(v => enabled.has(v.id)).length;
 }
 
 /** 重命名整组:对成员 group 字段批量赋值,不存在悬空引用。 */
@@ -791,10 +831,20 @@ async function exportVibe(vibe: NaiVibe) {
 
 /**
  * 强度取值:滑块与数字框共用 clampVibeStrength(与设置反序列化、vibe 导入同一口径)。
- * 滑块步进 0.01 只是「拖着好用」的粒度,数字框 step="any" 才是真正的自由填值——
- * 想要 0.375 就填 0.375,不再被步进吸附到 5 的倍数上。
+ * 预设启用时改的是该预设的绑定强度(未绑定的禁用 vibe 则改库内默认强度);
+ * 未选预设时改全局强度。数字框 step="any" 是自由填值,不再被步进吸附。
  */
 function setVibeStrength(vibe: NaiVibe, raw: unknown) {
+  const a = artist.value;
+  if (a && !isBuiltinArtist.value) {
+    const list = ensurePresetVibeBindings(a);
+    const bound = list.find(b => b.id === vibe.id);
+    const current = bound ? bound.strength : vibe.strength;
+    const next = clampVibeStrength(raw, current);
+    if (bound) bound.strength = next;
+    else vibe.strength = next;
+    return;
+  }
   vibe.strength = clampVibeStrength(raw, vibe.strength);
 }
 
@@ -806,7 +856,7 @@ function setVibeStrength(vibe: NaiVibe, raw: unknown) {
 function commitVibeStrength(vibe: NaiVibe, event: Event) {
   const input = event.target as HTMLInputElement;
   setVibeStrength(vibe, input.value);
-  input.value = String(vibe.strength);
+  input.value = String(vibeStrength(vibe));
 }
 
 async function removeVibe(vibe: NaiVibe) {
@@ -818,8 +868,14 @@ async function removeVibe(vibe: NaiVibe) {
   }
   const index = settings.nai.vibes.indexOf(vibe);
   if (index >= 0) settings.nai.vibes.splice(index, 1);
+  // 预设里的绑定也一并清掉,避免残留指向已删 vibe 的悬空 id
+  for (const preset of settings.nai.artistPresets) {
+    if (Array.isArray(preset.vibes)) preset.vibes = preset.vibes.filter(b => b.id !== vibe.id);
+  }
   if (deleteError) toastr.warning(`索引已删除，但文件清理失败：${errorMessage(deleteError)}`, 'Vibe');
 }
+
+
 </script>
 
 <template>
@@ -1018,17 +1074,21 @@ async function removeVibe(vibe: NaiVibe) {
         </div>
       </Collapsible>
 
-      <Collapsible title="提示词" :open="false">
-        <!-- 画师串库:形制与 ComfyUI 工作流库一致,多一个「不使用」选项 -->
+      <Collapsible title="绘画预设" :open="false">
+        <p class="bbi-field-hint preset-intro">
+          切换预设时，画师串、正面/负面提示词、模型、采样参数与 Vibe 一起切换。
+        </p>
+
+        <!-- 绘画预设库:形制与 ComfyUI 工作流库一致,多一个「不使用」选项 -->
         <div class="art-row">
-          <span class="bbi-field-label">画师串</span>
+          <span class="bbi-field-label">预设</span>
           <input
             v-if="renamingArtist"
             ref="artistNameInput"
             class="bbi-input"
             type="text"
             v-model="artistNameDraft"
-            placeholder="画师串名称"
+            placeholder="预设名称"
             spellcheck="false"
             title="Enter 确认，Esc 取消"
             @keydown.enter.prevent="commitRenameArtist"
@@ -1040,14 +1100,14 @@ async function removeVibe(vibe: NaiVibe) {
             class="art-select"
             v-model="activeArtistId"
             :options="artistOptions"
-            aria-label="当前画师串"
+            aria-label="当前绘画预设"
           />
           <span v-if="!renamingArtist" class="art-ops">
             <button
               class="bbi-icon-btn art-op"
               type="button"
-              title="管理画师串库:搜索、预览图、批量删除"
-              aria-label="管理画师串库"
+              title="管理预设库:搜索、预览图、批量删除"
+              aria-label="管理预设库"
               @click="artistManagerOpen = true"
             >
               <Icon name="grid" :size="14" />
@@ -1058,12 +1118,12 @@ async function removeVibe(vibe: NaiVibe) {
               :disabled="!hasArtist || isBuiltinArtist"
               :title="
                 !hasArtist
-                  ? '未选中画师串'
+                  ? '未选中预设'
                   : isBuiltinArtist
-                    ? '内置画师串不可改名,点复制建一条自己的'
-                    : '重命名当前画师串'
+                    ? '内置预设不可改名，点复制建一条自己的'
+                    : '重命名当前预设'
               "
-              aria-label="重命名当前画师串"
+              aria-label="重命名当前预设"
               @click="startRenameArtist"
             >
               <Icon name="edit" :size="14" />
@@ -1071,8 +1131,8 @@ async function removeVibe(vibe: NaiVibe) {
             <button
               class="bbi-icon-btn art-op"
               type="button"
-              title="新建一条空画师串"
-              aria-label="新建一条空画师串"
+              title="新建一条预设（自动承接当前生效的提示词、模型、采样参数与 Vibe）"
+              aria-label="新建一条预设"
               @click="addArtist"
             >
               <Icon name="plus" :size="14" />
@@ -1083,12 +1143,12 @@ async function removeVibe(vibe: NaiVibe) {
               :disabled="!hasArtist"
               :title="
                 !hasArtist
-                  ? '未选中画师串'
+                  ? '未选中预设'
                   : isBuiltinArtist
-                    ? '复制为我的画师串,复制出来的可以随便改'
-                    : '复制当前画师串'
+                    ? '复制为我的预设，复制出来的可以随便改'
+                    : '复制当前预设'
               "
-              aria-label="复制当前画师串"
+              aria-label="复制当前预设"
               @click="duplicateArtist"
             >
               <Icon name="copy" :size="14" />
@@ -1099,12 +1159,12 @@ async function removeVibe(vibe: NaiVibe) {
               :disabled="!hasArtist || isBuiltinArtist"
               :title="
                 !hasArtist
-                  ? '未选中画师串'
+                  ? '未选中预设'
                   : isBuiltinArtist
-                    ? '内置画师串不可删除,它会随插件版本更新'
-                    : '删除当前画师串'
+                    ? '内置预设不可删除，它会随插件版本更新'
+                    : '删除当前预设'
               "
-              aria-label="删除当前画师串"
+              aria-label="删除当前预设"
               @click="artistDeleteOpen = true"
             >
               <Icon name="trash" :size="14" />
@@ -1112,9 +1172,7 @@ async function removeVibe(vibe: NaiVibe) {
           </span>
         </div>
 
-        <!-- 从智绘姬导入提示词预设的入口在下方「从智绘姬迁移」折叠区,这里不做常驻提示 -->
-
-        <!-- 内容内联编辑:画师串通常就几个 tag,让「选中哪条」与「这条写了什么」一眼同框 -->
+        <!-- 内容内联编辑:画师串本体 + 两个折叠区(绑定提示词 / 模型与采样参数) -->
         <template v-if="artist">
           <BbiTextarea
             v-model="artist.prompt"
@@ -1125,76 +1183,102 @@ async function removeVibe(vibe: NaiVibe) {
             placeholder="artist:xxx, artist:yyy"
           />
           <p v-if="isBuiltinArtist" class="bbi-field-hint art-hint">
-            内置画师串随插件版本更新,不可直接改;点上方复制按钮建一条自己的再改。
+            内置预设随插件版本更新，只读；点上方复制按钮建一条自己的再改。
           </p>
           <!-- 仅 V5 模型下提醒:V5 与 4.5 的画师串响应差异大,4.5 及以下不需要这条噪音 -->
           <p v-if="isV5Model" class="bbi-field-hint art-hint art-hint-warn">
-            NAI 5 对画师串的响应与 4.5 差异很大,旧画师串直接套用效果可能跑偏,建议重新调试。
+            NAI 5 对画师串的响应与 4.5 差异很大，旧画师串直接套用效果可能跑偏，建议重新调试。
           </p>
 
-          <!-- 随画师串一起切换的正/负面词:设置了覆盖下面渠道级,没设置就用下面的 -->
-          <ul class="bbi-prompt-list art-bound-list">
-            <li v-for="t in artistBoundTargets" :key="t.key" class="bbi-prompt-item">
+          <!-- 绑定提示词(折叠):与原来的列表行 + 弹窗编辑同一交互 -->
+          <Collapsible class="preset-nest" :open="false">
+            <template #header>
+              <span class="nested-head">
+                <span class="nested-title">绑定提示词</span>
+                <span class="nested-sum">
+                  正面 {{ artist.quality.trim() ? '已设置' : '未设置' }} · 负面
+                  {{ artist.negative.trim() ? '已设置' : '未设置' }}
+                </span>
+              </span>
+            </template>
+            <ul class="bbi-prompt-list">
+              <li v-for="t in artistBoundTargets" :key="t.key" class="bbi-prompt-item">
+                <button class="bbi-prompt-open" type="button" @click="openNaiPrompt(t)">
+                  <span class="bbi-prompt-name">{{ t.label }}</span>
+                  <span class="bbi-prompt-state" :class="{ 'is-custom': isTargetCustom(t) }">
+                    {{ isTargetCustom(t) ? '已设置' : '未设置' }}
+                  </span>
+                  <Icon name="edit" class="bbi-prompt-edit" />
+                </button>
+              </li>
+            </ul>
+            <p class="bbi-field-hint art-hint">
+              这里设置的正/负面提示词随当前预设一起切换，并覆盖「默认参数」里的默认提示词；留空则用默认参数里的值。
+            </p>
+          </Collapsible>
+
+          <!-- 模型与采样参数(折叠):一整套生成参数随预设切换 -->
+          <Collapsible class="preset-nest" :open="false">
+            <template #header>
+              <span class="nested-head">
+                <span class="nested-title">模型与采样参数</span>
+                <span class="nested-sum">
+                  {{ effectiveModelLabel }} · {{ effectiveNaiSettings.sampler }} ·
+                  {{ effectiveNaiSettings.steps }} 步
+                </span>
+              </span>
+            </template>
+            <NaiPresetFields :preset="artist" :readonly="isBuiltinArtist" :prompts="false" />
+          </Collapsible>
+        </template>
+        <p v-else class="bbi-field-hint art-hint">
+          未选择预设：使用「默认参数」与默认模型/采样参数出图；新建或选择一个预设即可整包切换。
+        </p>
+      </Collapsible>
+
+      <Collapsible title="默认参数" :open="false">
+        <p class="bbi-field-hint preset-intro">
+          这里只放不随预设切换的全局设置；预设里绑定了对应项时以预设为准。
+        </p>
+
+        <!-- 默认提示词(折叠):列表行点开弹窗编辑，留空预填默认词，可一键恢复默认 -->
+        <Collapsible class="preset-nest" :open="false">
+          <template #header>
+            <span class="nested-head">
+              <span class="nested-title">默认提示词</span>
+              <span class="nested-sum">
+                正面 {{ settings.nai.qualityTags.trim() ? '已自定义' : '默认' }} · 负面
+                {{ settings.nai.undesiredContent.trim() ? '已自定义' : '默认' }}
+              </span>
+            </span>
+          </template>
+          <ul class="bbi-prompt-list">
+            <li v-for="t in CHANNEL_PROMPT_TARGETS" :key="t.key" class="bbi-prompt-item">
               <button class="bbi-prompt-open" type="button" @click="openNaiPrompt(t)">
                 <span class="bbi-prompt-name">{{ t.label }}</span>
-                <span class="bbi-prompt-state" :class="{ 'is-custom': isTargetCustom(t) }">
-                  {{ isTargetCustom(t) ? '已设置' : '未设置' }}
+                <span v-if="isShadowedByArtist(t.key)" class="bbi-prompt-state is-shadowed">
+                  已被预设覆盖
+                </span>
+                <span v-else class="bbi-prompt-state" :class="{ 'is-custom': isTargetCustom(t) }">
+                  {{ isTargetCustom(t) ? '已自定义' : '默认' }}
                 </span>
                 <Icon name="edit" class="bbi-prompt-edit" />
               </button>
             </li>
           </ul>
           <p class="bbi-field-hint art-hint">
-            这里设置的提示词会覆盖下面的，随画师串一起切换;这里没设置，就会用下面的。
+            预设未绑定对应提示词时用这里的；留空 = 按当前模型取官方词。点开条目即可编辑，弹窗里可一键「恢复默认」。
           </p>
-        </template>
-        <!-- 不选画师串时无提示:下拉里「不使用」已自明 -->
+        </Collapsible>
 
         <hr class="art-divider" />
-
-        <!-- 渠道级质量词/负面词:只读列表行,点行进弹窗编辑(与设置页「自定义提示词」同款) -->
-        <ul class="bbi-prompt-list">
-          <li v-for="t in CHANNEL_PROMPT_TARGETS" :key="t.key" class="bbi-prompt-item">
-            <button class="bbi-prompt-open" type="button" @click="openNaiPrompt(t)">
-              <span class="bbi-prompt-name">{{ t.label }}</span>
-              <span v-if="isShadowedByArtist(t.key)" class="bbi-prompt-state is-shadowed">
-                已被画师串覆盖
-              </span>
-              <span v-else class="bbi-prompt-state" :class="{ 'is-custom': isTargetCustom(t) }">
-                {{ isTargetCustom(t) ? '已自定义' : '默认' }}
-              </span>
-              <Icon name="edit" class="bbi-prompt-edit" />
-            </button>
-          </li>
-        </ul>
-        <p class="bbi-field-hint art-hint">
-          画师串里没设置正/负面词时，就会用这里的;这里也留空，则按模型取官方词。
-        </p>
-      </Collapsible>
-
-      <Collapsible title="默认参数" :open="false">
-        <!-- 语义配对紧凑行:双字段行两列、数字参数行四列;说明统一收进行下的一行 hint -->
-        <div class="bbi-field">
-          <div class="bbi-field-head">
-            <span class="bbi-field-label">模型</span>
-          </div>
-          <BbiSelect
-            class="be-select"
-            v-model="modelSel"
-            :options="NAI_MODELS"
-            aria-label="NAI 模型"
-          />
-        </div>
 
         <label class="bbi-switch-row">
           <span class="bbi-field-label">生成自然语言</span>
           <input v-model="settings.nai.naturalLanguage" type="checkbox" class="bbi-checkbox" />
         </label>
         <p class="bbi-field-hint">
-          开:自动 tag 为画面与每个角色额外写一段英文描述;关:只写 tag。4.5 的提示词上限约 512 token
-          (画面与所有角色共用),自然语言最占篇幅,超了会被截断、画面走样,可以关掉试试。
-          只影响之后新写的提示词:正文里已有的自然语言照常发送,想对比可在「编辑提示词」里点「AI 重写提示词」。
-          多角色提示照常按角色拆分,只是每个角色同样只写 tag。
+          开：自动 tag 为画面与角色补英文自然语言；关：只写 tag。只影响之后新写的提示词，已有内容照常发送。
         </p>
 
         <label class="bbi-switch-row">
@@ -1202,7 +1286,7 @@ async function removeVibe(vibe: NaiVibe) {
           <input v-model="settings.nai.streamPreview" type="checkbox" class="bbi-checkbox" />
         </label>
         <p class="bbi-field-hint">
-          开：生图过程中实时展示去噪中间画面与步数进度，像看画画直播一样实时反馈；关：保持普通加载遮罩。若使用的反代或第三方服务不支持流式端点，会自动平滑回退普通生成。
+          开：生图时实时显示去噪中间画面与步数进度；关：普通加载遮罩。反代不支持流式端点时自动回退。
         </p>
 
         <div class="be-row">
@@ -1265,78 +1349,6 @@ async function removeVibe(vibe: NaiVibe) {
           锁定后每张图都按该方向出,自动 tag 也按这个画幅构图。正文里已记下的方向不会被改写,改回「自动」即恢复。
         </p>
 
-        <div class="be-row">
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">采样器</span>
-            </div>
-            <BbiSelect
-              class="be-select"
-              v-model="settings.nai.sampler"
-              :options="samplerOptions"
-              aria-label="采样器"
-            />
-          </div>
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">噪声表</span>
-            </div>
-            <BbiSelect
-              class="be-select"
-              v-model="settings.nai.noiseSchedule"
-              :options="NAI_NOISE_SCHEDULES"
-              aria-label="噪声表"
-            />
-          </div>
-        </div>
-
-        <div class="be-row be-row--nums">
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">步数</span>
-            </div>
-            <input class="bbi-input" type="number" v-model.number="settings.nai.steps" min="1" max="50" />
-          </div>
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">Scale</span>
-            </div>
-            <input
-              class="bbi-input"
-              type="number"
-              v-model.number="settings.nai.scale"
-              min="0"
-              max="35"
-              step="0.1"
-            />
-          </div>
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">Rescale</span>
-            </div>
-            <input
-              class="bbi-input"
-              type="number"
-              v-model.number="settings.nai.cfgRescale"
-              min="0"
-              max="1"
-              step="0.05"
-            />
-          </div>
-          <div class="bbi-field">
-            <div class="bbi-field-head">
-              <span class="bbi-field-label">种子</span>
-            </div>
-            <input class="bbi-input" type="number" v-model.number="settings.nai.seed" min="0" />
-          </div>
-        </div>
-        <p class="bbi-field-hint">Scale = 提示词相关性;Rescale = 相关性调整;种子 0 = 随机。</p>
-
-        <label class="bbi-switch-row">
-          <span class="bbi-field-label">Variety Boost(画面多样性,按尺寸自动计算)</span>
-          <input v-model="settings.nai.varietyBoost" type="checkbox" class="bbi-checkbox" />
-        </label>
-
         <div class="bbi-num-row">
           <span class="bbi-field-label">同时出图数</span>
           <input
@@ -1356,10 +1368,21 @@ async function removeVibe(vibe: NaiVibe) {
 
       <Collapsible title="Vibe 库(氛围转移)" :open="false">
         <p v-if="vibesSupported" class="bbi-field-hint vibe-hint">
-          上传参考图,生成时叠加其风格/氛围;编码按当前选中的模型进行,会消耗一次接口调用。
+          上传参考图,生成时叠加其风格/氛围;编码按当前预设的模型进行,会消耗一次接口调用。
         </p>
         <p v-else class="bbi-field-hint vibe-hint">
           Current model does not support Vibe Transfer.
+        </p>
+        <p v-if="settings.nai.vibes.length" class="bbi-field-hint">
+          <template v-if="artist && !isBuiltinArtist">
+            当前预设「{{ artist.name || '未命名预设' }}」的启用勾选与强度随预设保存，切换预设时一起切换。
+          </template>
+          <template v-else-if="isBuiltinArtist">
+            内置预设只读，沿用全局默认的 Vibe 启用与强度。
+          </template>
+          <template v-else>
+            未选择预设：启用勾选与强度作为全局默认配置。
+          </template>
         </p>
 
         <div class="vibe-actions">
@@ -1372,7 +1395,7 @@ async function removeVibe(vibe: NaiVibe) {
             导入 .naiv4vibe
           </button>
           <label class="bbi-switch-row vibe-normalize">
-            <span class="bbi-field-label">强度归一化</span>
+            <span class="bbi-field-label">强度归一化（全局）</span>
             <input v-model="settings.nai.normalizeRefStrength" type="checkbox" class="bbi-checkbox" :disabled="!vibesSupported" />
           </label>
           <input ref="vibeFileInput" type="file" accept="image/*" hidden @change="onVibeFileChange" />
@@ -1495,8 +1518,16 @@ async function removeVibe(vibe: NaiVibe) {
                 <div class="vibe-main">
                   <div class="vibe-head">
                     <input class="bbi-input vibe-name" type="text" v-model="vibe.name" spellcheck="false" />
-                    <label class="vibe-enable" title="生成时叠加此 vibe">
-                      <input v-model="vibe.enabled" type="checkbox" class="bbi-checkbox" />
+                    <label
+                      class="vibe-enable"
+                      :title="artist && !isBuiltinArtist ? '生成时叠加此 vibe（随当前预设保存）' : '生成时叠加此 vibe'"
+                    >
+                      <input
+                        type="checkbox"
+                        class="bbi-checkbox"
+                        :checked="isVibeEnabled(vibe)"
+                        @change="toggleVibe(vibe, ($event.target as HTMLInputElement).checked)"
+                      />
                       启用
                     </label>
                   </div>
@@ -1508,7 +1539,7 @@ async function removeVibe(vibe: NaiVibe) {
                       min="0"
                       max="1"
                       step="0.01"
-                      :value="vibe.strength"
+                      :value="vibeStrength(vibe)"
                       aria-label="强度"
                       @input="setVibeStrength(vibe, ($event.target as HTMLInputElement).value)"
                     />
@@ -1518,7 +1549,7 @@ async function removeVibe(vibe: NaiVibe) {
                       min="0"
                       max="1"
                       step="any"
-                      :value="vibe.strength"
+                      :value="vibeStrength(vibe)"
                       aria-label="强度数值"
                       @change="commitVibeStrength(vibe, $event)"
                     />
@@ -1722,7 +1753,7 @@ async function removeVibe(vibe: NaiVibe) {
       确定删除画师串「{{ artist?.name || '未命名画师串' }}」？删除后无法恢复。
     </ConfirmDialog>
 
-    <!-- ===== 质量词 / 负面词编辑弹窗(与设置页自定义提示词同款) ===== -->
+    <!-- ===== 质量词 / 负面词编辑弹窗(默认提示词与预设绑定提示词共用) ===== -->
     <ModalMask :open="!!editingNaiPrompt" @close="closeNaiPrompt">
       <div
         v-if="editingNaiPrompt"
@@ -1904,6 +1935,92 @@ async function removeVibe(vibe: NaiVibe) {
   margin-top: 8px;
 }
 
+/* 区块导语:一眼说清「预设整包切换」与「默认参数只放全局项」 */
+.preset-intro {
+  margin: 0 0 10px;
+}
+/* 预设/默认参数里的嵌套折叠区:比外层主折叠区收一号,保持原来的卡片折叠语言 */
+.preset-nest {
+  margin-top: 10px;
+}
+.preset-nest + .preset-nest {
+  margin-top: 8px;
+}
+.preset-nest :deep(.bbi-collapsible-head) {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.preset-nest :deep(.bbi-collapsible-body) {
+  padding: 12px;
+}
+.preset-nest :deep(.bbi-collapsible-chevron) {
+  font-size: 15px;
+}
+.nested-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nested-title {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+.nested-sum {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--bbi-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 预设内 Vibe 绑定摘要行 */
+.preset-vibe-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--bbi-line);
+  border-radius: var(--bbi-radius-sm);
+  background: var(--bbi-surface-2);
+}
+.preset-vibe-hint {
+  margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+/* 默认参数里的回落值只占一行,超长省略(完整内容看 title) */
+.default-fallback {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bbi-ink-soft);
+}
+/* Vibe 库顶部的预设绑定说明条 */
+.vibe-bind-banner {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: var(--bbi-radius-sm);
+  border: 1px dashed var(--bbi-line);
+  background: var(--bbi-surface-2);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bbi-ink-muted);
+}
+.vibe-bind-banner.is-bound {
+  border-style: solid;
+  border-color: transparent;
+  background: var(--bbi-accent-soft);
+  color: var(--bbi-accent);
+}
+
 /* V5 画师串差异提醒:警示色,与常规说明区分开 */
 .art-hint-warn {
   color: var(--bbi-warning);
@@ -1918,6 +2035,14 @@ async function removeVibe(vibe: NaiVibe) {
    用户在渠道行改了却不生效,需要一眼看出原因 */
 .art-bound-list {
   margin-top: 10px;
+}
+/* 预设采样器行:与下方绑定词列表同区,上间距与文本域拉开一点 */
+.art-sampler-row {
+  padding: 4px 0 2px;
+}
+.art-sampler-select {
+  width: 220px;
+  max-width: 60%;
 }
 .bbi-prompt-state.is-shadowed {
   color: var(--bbi-warning);

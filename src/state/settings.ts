@@ -180,19 +180,28 @@ export interface NaiVibe {
   group: string;
 }
 
+/** 预设绑定的一个 Vibe:只记录「启用了哪些」与各自强度,库本体仍在 settings.nai.vibes。 */
+export interface NaiPresetVibe {
+  id: string;
+  /** 0–1 的参考强度(随预设保存,切预设即切强度)。 */
+  strength: number;
+}
+
 /**
- * 一条具名画风配方:画师串 + 可选绑定的正面质量词/负面提示词。
- * 下拉切换时三者一起生效——一套配方即用户的一套完整画风搭配。
+ * 一条具名「绘画预设」:画师串 + 正面提示词 + 负面提示词 + 模型 + 采样参数 + Vibe 绑定。
+ * 下拉切换时整包一起生效——切换一个预设,画风、提示词、模型、采样参数与 Vibe 全部跟着换。
  *
  * 为什么不按模型分表:官方推荐词是**模型的属性**,切模型必须跟着换
- * (见 nai.ts 的 QUALITY_TAGS / DEFAULT_UNDESIRED_CONTENT);配方是**用户自己的搭配**,
+ * (见 nai.ts 的 QUALITY_TAGS / DEFAULT_UNDESIRED_CONTENT);预设是**用户自己的搭配**,
  * 跨模型复用才是常态。故做成可增删的库,而非 Record<model, …>。
  *
- * 绑定字段的回落链(与渠道级「留空 = 跟随官方」同口径,逐级往下):
- *   配方绑定值 → 渠道级覆盖值(qualityTags / undesiredContent)→ 内置默认(当前 = 模型官方词)。
- * 空串 = 跟随下一级;解析汇聚在 nai.ts 的 naiQualityTags / naiUndesiredContent,
- * 以后内置默认要换成插件自己的精选词,只改 naiDefaultQualityTags / naiDefaultUndesired,
- * 链结构与存储口径都不变。老数据没有这两个字段,normalize 补空串即零变化。
+ * 回落链(与「留空 = 跟随默认参数」同口径,逐级往下):
+ *   预设绑定值 → 渠道级默认值(qualityTags / undesiredContent / sampler / steps / …)→ 内置默认。
+ * 空串 / null / undefined = 跟随下一级;解析汇聚在 nai.ts 的 resolveNaiPreset,
+ * 老数据没有这些新字段,normalize 补空即零变化。
+ *
+ * Vibe 绑定: `vibes === undefined` 表示「未显式绑定」,沿用全局 vibe.enabled/strength
+ * (老数据与内置预设走这条);数组(可为空)表示该预设自己的一套启用集合与强度。
  */
 export interface NaiArtistPreset {
   id: string;
@@ -206,6 +215,27 @@ export interface NaiArtistPreset {
   quality: string;
   /** 绑定的负面提示词;空串 = 跟随渠道级 undesiredContent。 */
   negative: string;
+  /**
+   * 绑定的采样器;空串 = 跟随渠道级 sampler。
+   * 当前模型不支持该采样器时出图回退到 k_euler_ancestral(见 nai.ts 的 naiSampler)。
+   */
+  sampler: string;
+  /** 绑定的模型;空串 = 跟随渠道级 model(老数据/内置预设)。 */
+  model?: string;
+  /** 绑定的噪声表;空串 = 跟随渠道级 noiseSchedule。 */
+  noiseSchedule?: string;
+  /** 绑定的步数;null = 跟随渠道级 steps。 */
+  steps?: number | null;
+  /** 绑定的提示词相关性(Scale);null = 跟随渠道级 scale。 */
+  scale?: number | null;
+  /** 绑定的关联性调整(Rescale);null = 跟随渠道级 cfgRescale。 */
+  cfgRescale?: number | null;
+  /** 绑定的固定种子(0 = 随机);null = 跟随渠道级 seed。 */
+  seed?: number | null;
+  /** 绑定的 Variety Boost;null = 跟随渠道级 varietyBoost。 */
+  varietyBoost?: boolean | null;
+  /** Vibe 绑定;undefined = 未显式绑定(沿用全局启用状态),数组 = 预设自己的启用集合与强度。 */
+  vibes?: NaiPresetVibe[];
   /**
    * 预览图路径(/api/images/upload 落在 user/images/柏宝绘_画师串/ 的相对路径)。
    * 可选:老数据没有此键;空 = 管理器卡片显示占位。文件归属随条目:
@@ -671,10 +701,47 @@ const DEFAULT_ARTIST_NAME = '画师串 1';
 
 let artistSeq = 0;
 
-/** 新建一条空配方(id 生成口径同 newComfyWorkflow / newChannel;art_ 前缀不与 wf_/ch_ 撞)。 */
+/** 新建一条空预设(id 生成口径同 newComfyWorkflow / newChannel;art_ 前缀不与 wf_/ch_ 撞)。 */
 export function newNaiArtist(name = DEFAULT_ARTIST_NAME): NaiArtistPreset {
   artistSeq += 1;
-  return { id: `art_${Date.now()}_${artistSeq}`, name, desc: '', prompt: '', quality: '', negative: '' };
+  return {
+    id: `art_${Date.now()}_${artistSeq}`,
+    name,
+    desc: '',
+    prompt: '',
+    quality: '',
+    negative: '',
+    sampler: '',
+    model: '',
+    noiseSchedule: '',
+    steps: null,
+    scale: null,
+    cfgRescale: null,
+    seed: null,
+    varietyBoost: null,
+  };
+}
+
+/** 复制一条预设为新的用户条目(逐字段深拷贝;不带 previewPath,预览文件随原条目归属)。 */
+export function cloneNaiArtist(src: NaiArtistPreset, name = `${src.name} 副本`): NaiArtistPreset {
+  artistSeq += 1;
+  return {
+    id: `art_${Date.now()}_${artistSeq}`,
+    name,
+    desc: src.desc ?? '',
+    prompt: src.prompt,
+    quality: src.quality,
+    negative: src.negative,
+    sampler: src.sampler ?? '',
+    model: src.model ?? '',
+    noiseSchedule: src.noiseSchedule ?? '',
+    steps: typeof src.steps === 'number' ? src.steps : null,
+    scale: typeof src.scale === 'number' ? src.scale : null,
+    cfgRescale: typeof src.cfgRescale === 'number' ? src.cfgRescale : null,
+    seed: typeof src.seed === 'number' ? src.seed : null,
+    varietyBoost: typeof src.varietyBoost === 'boolean' ? src.varietyBoost : null,
+    ...(Array.isArray(src.vibes) ? { vibes: src.vibes.map(v => ({ ...v })) } : {}),
+  };
 }
 
 /** 内置官方接入点。key 随用户填(内置的只是地址与名字,不是别人的密钥)。 */
@@ -1185,17 +1252,42 @@ function foldLegacyNegative(o: Partial<NaiSettings>, model: NaiModel, def: strin
   return [legacy, naiDefaultUndesired(model)].filter(Boolean).join(', ');
 }
 
-/** 单条配方清洗:缺字段/类型不符逐项回退;prompt 允许空串(空槽位不是垃圾数据)。 */
+/** 可选数字绑定清洗:非有限数字 → null(跟随默认);其余夹进合法范围。 */
+function optionalBoundNumber(v: unknown, min: number, max: number, integer = false): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const n = integer ? Math.round(v) : v;
+  return Math.min(max, Math.max(min, n));
+}
+
+/** 单条预设清洗:缺字段/类型不符逐项回退;prompt 允许空串(空槽位不是垃圾数据)。 */
 function normalizeArtistPreset(raw: unknown, seq: number): NaiArtistPreset {
   const o = (raw ?? {}) as Partial<NaiArtistPreset>;
+  const model = typeof o.model === 'string' && NAI_MODEL_VALUES.has(o.model) ? o.model : '';
+  const vibes = Array.isArray(o.vibes)
+    ? o.vibes
+        .filter((v): v is NaiPresetVibe => !!v && typeof v === 'object' && typeof v.id === 'string' && !!v.id)
+        .map(v => ({
+          id: v.id,
+          strength: optionalBoundNumber(v.strength, 0, 1) ?? 0.6,
+        }))
+    : undefined;
   return {
     id: typeof o.id === 'string' && o.id ? o.id : `art_${Date.now()}_${seq}`,
     name: typeof o.name === 'string' && o.name ? o.name : `画师串 ${seq + 1}`,
     desc: typeof o.desc === 'string' ? o.desc : '',
     prompt: typeof o.prompt === 'string' ? o.prompt : '',
-    // 存量条目没有这两个键:补空串 = 跟随渠道级,升级后提示词输出零变化
+    // 存量条目没有这些键:补空 = 跟随渠道级,升级后提示词/采样器/模型输出零变化
     quality: typeof o.quality === 'string' ? o.quality : '',
     negative: typeof o.negative === 'string' ? o.negative : '',
+    sampler: typeof o.sampler === 'string' ? o.sampler : '',
+    model,
+    noiseSchedule: typeof o.noiseSchedule === 'string' ? o.noiseSchedule : '',
+    steps: optionalBoundNumber(o.steps, 1, 50, true),
+    scale: optionalBoundNumber(o.scale, 0, 35),
+    cfgRescale: optionalBoundNumber(o.cfgRescale, 0, 1),
+    seed: optionalBoundNumber(o.seed, 0, 4294967295, true),
+    varietyBoost: typeof o.varietyBoost === 'boolean' ? o.varietyBoost : null,
+    ...(vibes !== undefined ? { vibes } : {}),
     // 可选键:非字符串/空串一律视为无预览(不落 undefined 以外的脏数据)
     previewPath:
       typeof o.previewPath === 'string' && o.previewPath ? o.previewPath : undefined,
@@ -1254,9 +1346,50 @@ function normalizeNai(raw: unknown, def: NaiSettings): NaiSettings {
     console.warn(`[柏宝绘] NAI 模型「${stored}」已下线,本次回落为 ${model}`);
   }
 
-  // 画师串库:允许为空,故没有「恒非空」兜底(与 normalizeComfyUI 刻意不同)
+  // 渠道级默认值先算出来:存量预设升级为「整包预设」时要用它们回填(见下)
+  const channelSampler = typeof o.sampler === 'string' && o.sampler ? o.sampler : def.sampler;
+  const channelSteps = Math.round(clampNumber(o.steps, def.steps, 1, 50));
+  const channelScale = clampNumber(o.scale, def.scale, 0, 35);
+  const channelCfgRescale = clampNumber(o.cfgRescale, def.cfgRescale, 0, 1);
+  const channelNoiseSchedule =
+    typeof o.noiseSchedule === 'string' && o.noiseSchedule ? o.noiseSchedule : def.noiseSchedule;
+  const channelSeed = Math.round(clampNumber(o.seed, def.seed, 0, 4294967295));
+  const channelVarietyBoost = typeof o.varietyBoost === 'boolean' ? o.varietyBoost : def.varietyBoost;
+  const normalizedVibes = Array.isArray(o.vibes)
+    ? o.vibes.map((v, i) => normalizeVibe(v, i)).filter((v): v is NaiVibe => v !== null)
+    : def.vibes;
+
+  // 画师串库:允许为空,故没有「恒非空」兜底(与 normalizeComfyUI 刻意不同)。
+  // 存量预设(没有任何新整包字段)一次性回填当前渠道默认值:与升级前实际生效值逐字节一致,
+  // 但从此切预设会连同模型/采样参数/Vibe 一起切换;老预设的 prompt/quality/negative 保持原样。
   const artistPresets = Array.isArray(o.artistPresets)
-    ? o.artistPresets.map(normalizeArtistPreset)
+    ? o.artistPresets.map((rawPreset, idx) => {
+        const preset = normalizeArtistPreset(rawPreset, idx);
+        const ro = (rawPreset ?? {}) as unknown as Record<string, unknown>;
+        const hasPackageFields = [
+          'model',
+          'noiseSchedule',
+          'steps',
+          'scale',
+          'cfgRescale',
+          'seed',
+          'varietyBoost',
+          'vibes',
+        ].some(key => key in ro);
+        if (hasPackageFields) return preset;
+        return {
+          ...preset,
+          sampler: preset.sampler || channelSampler,
+          model,
+          noiseSchedule: channelNoiseSchedule,
+          steps: channelSteps,
+          scale: channelScale,
+          cfgRescale: channelCfgRescale,
+          seed: channelSeed,
+          varietyBoost: channelVarietyBoost,
+          vibes: normalizedVibes.filter(v => v.enabled).map(v => ({ id: v.id, strength: v.strength })),
+        };
+      })
     : def.artistPresets;
   const endpoints = migrateNaiEndpoints(o);
   // 悬空 id 一律清成空串(= 不使用)。**不**照抄 normalizeComfyUI 的「回落第一条」:
@@ -1285,21 +1418,18 @@ function normalizeNai(raw: unknown, def: NaiSettings): NaiSettings {
     model,
     // 覆盖值:空串是有意义的存储值(=跟随模型官方词),故不能用 `&& o.x` 那种把 '' 吞掉的守卫
     undesiredContent: foldLegacyNegative(o, model, def.undesiredContent),
-    sampler: typeof o.sampler === 'string' && o.sampler ? o.sampler : def.sampler,
-    steps: Math.round(clampNumber(o.steps, def.steps, 1, 50)),
-    scale: clampNumber(o.scale, def.scale, 0, 35),
-    cfgRescale: clampNumber(o.cfgRescale, def.cfgRescale, 0, 1),
-    noiseSchedule:
-      typeof o.noiseSchedule === 'string' && o.noiseSchedule ? o.noiseSchedule : def.noiseSchedule,
-    seed: Math.round(clampNumber(o.seed, def.seed, 0, 4294967295)),
-    varietyBoost: typeof o.varietyBoost === 'boolean' ? o.varietyBoost : def.varietyBoost,
+    sampler: channelSampler,
+    steps: channelSteps,
+    scale: channelScale,
+    cfgRescale: channelCfgRescale,
+    noiseSchedule: channelNoiseSchedule,
+    seed: channelSeed,
+    varietyBoost: channelVarietyBoost,
     normalizeRefStrength:
       typeof o.normalizeRefStrength === 'boolean' ? o.normalizeRefStrength : def.normalizeRefStrength,
     concurrency: Math.round(clampNumber(o.concurrency, def.concurrency, 1, 4)),
     multiKey: typeof o.multiKey === 'boolean' ? o.multiKey : def.multiKey,
-    vibes: Array.isArray(o.vibes)
-      ? o.vibes.map((v, i) => normalizeVibe(v, i)).filter((v): v is NaiVibe => v !== null)
-      : def.vibes,
+    vibes: normalizedVibes,
     artistPresets,
     activeArtistId,
     // 老配置缺这两个字段:回落默认 = 开着自然语言、不锁方向,即改动前的行为

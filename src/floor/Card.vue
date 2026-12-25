@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { cancelFloorTags } from '@/autoTag/runner';
+import { naiModel } from '@/backends/nai';
 import { effectiveOrientation, type Orientation } from '@/backends/size';
 import Icon from '@/components/Icon.vue';
 import { confirmDialog } from '@/components/confirm';
@@ -297,7 +298,7 @@ async function generate(): Promise<void> {
     historyId = safeHistory(() =>
       beginImage({
         backend: naiActive.value ? 'nai' : 'comfyui',
-        model: naiActive.value ? settings.nai.model : activeComfyPreset().name,
+        model: naiActive.value ? naiModel(settings.nai) : activeComfyPreset().name,
         prompt: job.prompt,
         nl: job.nl,
         negative: job.negative,

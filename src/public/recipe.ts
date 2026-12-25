@@ -650,7 +650,11 @@ export async function generateFromRecipe(
     throwIfAborted(signal);
     const insertion = insertions[index];
     report({ phase: 'generating', page: index + 1, pages: total });
-    const seed = decideSeed(settings.defaultBackend);
+    const seed = decideSeed(
+      settings.defaultBackend,
+      undefined,
+      typeof request.artistId === 'string' ? request.artistId : undefined,
+    );
     const size: Orientation = explicit
       ? explicit.width >= explicit.height
         ? 'landscape'

@@ -259,7 +259,11 @@ export async function generate(
   const negative = typeof request.negative === 'string' ? request.negative.trim() : '';
   // 方向容忍式归一:传了认不出的值按竖屏,不为一个画幅参数让整次生成失败
   const size = normalizeOrientation(request.size);
-  const seed = decideSeed(status.backend, request.seed);
+  const seed = decideSeed(
+    status.backend,
+    request.seed,
+    typeof request.artistId === 'string' ? request.artistId : undefined,
+  );
 
   // NAI 要过并发闸门,可能先排一会儿队;ComfyUI 直接发,队列在服务端
   report({ phase: status.backend === 'nai' ? 'queued' : 'generating' });

@@ -212,6 +212,54 @@ describe('generateImage', () => {
     expect(settings.nai.activeArtistId).toBe('art_current');
   });
 
+  it('artistId 临时切换预设:模型/种子按该预设解析,且不写回设置', async () => {
+    naiReady('nai-diffusion-4-5-full');
+    settings.nai.seed = 0;
+    settings.nai.artistPresets = [
+      {
+        id: 'art_a',
+        name: 'A',
+        prompt: 'artist:a',
+        quality: '',
+        negative: '',
+        sampler: 'k_euler',
+        model: 'nai-diffusion-4-5-full',
+        steps: 20,
+        seed: 111,
+      },
+      {
+        id: 'art_b',
+        name: 'B',
+        prompt: 'artist:b',
+        quality: '',
+        negative: '',
+        sampler: 'k_dpmpp_2m',
+        model: 'nai-diffusion-5-full',
+        steps: 35,
+        seed: 222,
+      },
+    ];
+    settings.nai.activeArtistId = 'art_a';
+    try {
+      // 当前预设的固定种子
+      expect(decideSeed('nai')).toBe(111);
+      // 指定 artistId 时按那个预设的种子/模型解析
+      expect(decideSeed('nai', undefined, 'art_b')).toBe(222);
+
+      const out = await generateImage({ prompt: '1girl', seed: 1, artistId: 'art_b' });
+      // 传给后端的设置里 activeArtistId 被临时换成 art_b(后端层据此整包解析)
+      expect(vi.mocked(generateNaiImage).mock.calls[0][0].activeArtistId).toBe('art_b');
+      // 元信息里的模型也是 art_b 绑定的模型
+      expect(out.meta.model).toBe('nai-diffusion-5-full');
+      // 全局设置不受影响
+      expect(settings.nai.activeArtistId).toBe('art_a');
+      expect(decideSeed('nai')).toBe(111);
+    } finally {
+      settings.nai.artistPresets = [];
+      settings.nai.activeArtistId = '';
+    }
+  });
+
   it('says charactersApplied=false when the model cannot take them', async () => {
     naiReady('nai-diffusion-3');
     const characters = [{ name: 'a', tag: 'b', nl: '' }];

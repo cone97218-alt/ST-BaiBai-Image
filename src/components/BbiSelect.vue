@@ -20,6 +20,8 @@ const props = defineProps<{
   options: { value: string; label: string; icon?: string }[];
   /** 无障碍名称(行标题是纯文本 span,与控件无 label 关联,靠它补上) */
   ariaLabel?: string;
+  /** 禁用:触发器不可点、不展开菜单(如内置只读预设的绑定项) */
+  disabled?: boolean;
 }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>();
 
@@ -37,6 +39,7 @@ const MENU_MAX_HEIGHT = 240;
 const VIEWPORT_MARGIN = 8;
 
 function openMenu() {
+  if (props.disabled) return;
   const el = trigger.value;
   if (!el || open.value) return;
   const rect = el.getBoundingClientRect();
@@ -151,6 +154,7 @@ onBeforeUnmount(() => closeMenu());
       aria-haspopup="listbox"
       :aria-expanded="open"
       :aria-label="ariaLabel"
+      :disabled="disabled"
       @click="toggle"
       @keydown="onTriggerKeydown"
     >
@@ -213,6 +217,13 @@ onBeforeUnmount(() => closeMenu());
 }
 .bbi-select-trigger:hover {
   background: var(--bbi-surface-2);
+}
+.bbi-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.bbi-select-trigger:disabled:hover {
+  background: var(--bbi-surface);
 }
 .bbi-select-trigger:focus-visible {
   outline: 2px solid var(--bbi-accent);

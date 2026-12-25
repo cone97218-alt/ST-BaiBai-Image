@@ -29,7 +29,11 @@ export async function regeneratePage(
   const content = parseImageTagContent(sidecar.prompt);
   if (!content.tag.trim()) throw publicError('invalid_args', '侧写里没有可用的正向提示词');
 
-  const seed = decideSeed(settings.defaultBackend, request.seed);
+  const seed = decideSeed(
+    settings.defaultBackend,
+    request.seed,
+    typeof request.artistId === 'string' ? request.artistId : undefined,
+  );
   const explicit =
     request.width != null || request.height != null
       ? (() => {

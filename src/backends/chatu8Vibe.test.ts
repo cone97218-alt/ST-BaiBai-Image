@@ -181,7 +181,7 @@ describe('st-chatu8 artist migration', () => {
   it('overwrites same-name entries with different content, keeping their id and the active mapping', () => {
     // 旧版迁移的条目:正向整体塞在画师串里,负向为空 → 重新导入应原地修复
     const existing = [
-      { id: 'art_old', name: 'Painter', prompt: 'artist:a, style:b', quality: '', negative: '' },
+      { id: 'art_old', name: 'Painter', prompt: 'artist:a, style:b', quality: '', negative: '', sampler: '' },
     ];
     const result = importArtistsFromChatu8(existing, source, MODEL);
     expect(result.imported).toBe(2);
@@ -207,6 +207,7 @@ describe('st-chatu8 artist migration', () => {
         prompt: 'artist:a',
         quality: 'style:b',
         negative: [naiDefaultUndesired(MODEL), 'bad hands'].join(', '),
+        sampler: '',
       },
     ];
     const result = importArtistsFromChatu8(existing, source, MODEL);

@@ -26,7 +26,7 @@ import type { ComicPageData } from '@/autoTag/comicProtocol';
 import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { comfySimpleParams, composeNegative, composePositive, validateSimpleConfig, type SimpleGenValues } from '@/backends/comfyTemplates';
 import { generateComfyImage, randomSeed, type ComfyImageResult } from '@/backends/comfyui';
-import { generateNaiImage, naiRandomSeed, naiSupportsCharacterPrompts } from '@/backends/nai';
+import { generateNaiImage, naiModel, naiRandomSeed, naiSupportsCharacterPrompts, resolveNaiPreset } from '@/backends/nai';
 import { effectiveOrientation, parseSize, pickSize, type Orientation } from '@/backends/size';
 import {
   leaseNaiKey,
@@ -125,7 +125,7 @@ export function backendStatus(): BackendStatus {
   const backend = settings.defaultBackend;
 
   if (backend === 'nai') {
-    const model = settings.nai.model;
+    const model = naiModel(settings.nai);
     // 支持与否只看模型,与配没配齐无关:第三方要在出图前就知道该不该传 characters
     const supportsCharacters = naiSupportsCharacterPrompts(model);
     const base = { backend, model, supportsCharacters };
@@ -177,9 +177,16 @@ export function backendStatus(): BackendStatus {
  * 口径:显式指定 > NAI 面板固定种子(>0)> 随机。
  * NAI 与 ComfyUI 的随机上界不同(各自协议的合法范围),故分开取。
  */
-export function decideSeed(backend: BackendId, override?: number): number {
+export function decideSeed(backend: BackendId, override?: number, artistId?: string): number {
   if (override !== undefined && Number.isFinite(override) && override > 0) return Math.floor(override);
-  if (backend === 'nai') return settings.nai.seed > 0 ? settings.nai.seed : naiRandomSeed();
+  if (backend === 'nai') {
+    // 种子属于预设整包参数:artistId 给定时按该预设解析(公开接口的临时切换,不写回 settings)
+    const base = effectiveNai();
+    const nai = resolveNaiPreset(
+      artistId === undefined ? base : { ...base, activeArtistId: artistId },
+    );
+    return nai.seed > 0 ? nai.seed : naiRandomSeed();
+  }
   return randomSeed();
 }
 
@@ -205,7 +212,8 @@ export async function generateImage(
   const isNai = status.backend === 'nai';
   const characters = input.characters ?? [];
   // 支持与否由后端说了算:ComfyUI 恒不支持;NAI 看模型是否 4.5/V5
-  const charactersApplied = characters.length > 0 && status.supportsCharacters;
+  // (NAI 在下面按本次请求解析出的预设模型再校准一次,artistId 临时切换时以那个模型为准)
+  let charactersApplied = characters.length > 0 && status.supportsCharacters;
 
   let release: (() => void) | null = null;
   let keyLease: NaiKeyLease | null = null;
@@ -247,6 +255,9 @@ export async function generateImage(
       // 绝不写回全局，否则画完画卷会把用户正文出图的画风一起改掉。
       const naiForRequest =
         input.artistId === undefined ? leased : { ...leased, activeArtistId: input.artistId };
+      // 预设整包解析:模型/采样参数/Vibe 都随 artistId 指定的预设切换
+      const resolvedForRequest = resolveNaiPreset(naiForRequest);
+      charactersApplied = characters.length > 0 && naiSupportsCharacterPrompts(resolvedForRequest.model);
       try {
         const output = await generateNaiImage(
           naiForRequest,
@@ -269,7 +280,7 @@ export async function generateImage(
           },
         );
         result = output.result;
-        meta = { backend: 'nai', model: status.model, ...output.usage };
+        meta = { backend: 'nai', model: resolvedForRequest.model, ...output.usage };
       } catch (error) {
         // 限流/鉴权类失败给这条 key 记一笔冷却，下一张自然换一条；别的错误原样抛。
         if (keyLease?.endpointId) {

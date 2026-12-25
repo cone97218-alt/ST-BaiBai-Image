@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { naiEndpoint, naiRandomSeed, NaiError } from '@/backends/nai';
+import { naiEndpoint, naiRandomSeed, naiSampler, resolveNaiPreset, NaiError } from '@/backends/nai';
 import { runNaiWithRetry } from '@/backends/naiRateLimit';
 import type { NaiSettings } from '@/state/settings';
 
@@ -96,9 +96,10 @@ export async function inpaintNaiImage(
   },
   signal?: AbortSignal,
 ): Promise<{ base64: string; mime: string }> {
-  const key = nai.key?.trim();
+  const eff = resolveNaiPreset(nai);
+  const key = eff.key?.trim();
   if (!key) throw new NaiError('未配置 NAI API Key');
-  const rawModel = String(nai.model || 'nai-diffusion-4-5-full');
+  const rawModel = String(eff.model || 'nai-diffusion-4-5-full');
   const model = rawModel.includes('inpainting') ? rawModel : `${rawModel}-inpainting`;
   const seed = Number.isInteger(req.seed) && (req.seed as number) > 0 ? req.seed : naiRandomSeed();
   const body = {
@@ -108,9 +109,9 @@ export async function inpaintNaiImage(
     parameters: {
       width: Math.max(64, Math.round(req.width || 832)),
       height: Math.max(64, Math.round(req.height || 1216)),
-      scale: nai.scale || 5.5,
-      sampler: nai.sampler || 'k_euler_ancestral',
-      steps: nai.steps || 28,
+      scale: eff.scale || 5.5,
+      sampler: naiSampler(eff) || 'k_euler_ancestral',
+      steps: eff.steps || 28,
       n_samples: 1,
       seed,
       image: stripDataUrl(req.image),

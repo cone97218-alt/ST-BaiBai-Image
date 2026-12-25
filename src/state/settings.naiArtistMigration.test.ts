@@ -82,14 +82,92 @@ describe('NAI 画师串库', () => {
     expect(settings.nai.undesiredContent).toBe('channel n');
   });
 
-  it('绑定字段是非字符串脏数据 → 归空串,不整条丢弃', async () => {
+  it('绑定字段是非字符串脏数据 → 提示词归空串,整包字段回填渠道默认,不整条丢弃', async () => {
     const settings = await hydrateWithNai({
-      artistPresets: [{ id: 'art_a', name: 'A', prompt: 'artist:a', quality: 42, negative: null }],
+      artistPresets: [
+        { id: 'art_a', name: 'A', prompt: 'artist:a', quality: 42, negative: null, sampler: 7 },
+      ],
       activeArtistId: 'art_a',
     });
-    expect(settings.nai.artistPresets[0].quality).toBe('');
-    expect(settings.nai.artistPresets[0].negative).toBe('');
+    const preset = settings.nai.artistPresets[0];
+    expect(preset.quality).toBe('');
+    expect(preset.negative).toBe('');
+    // 存量预设(无整包字段)→ 采样器等回填渠道默认,与升级前实际生效值一致
+    expect(preset.sampler).toBe('k_euler');
+    expect(preset.model).toBe('nai-diffusion-5-full');
+    expect(preset.steps).toBe(28);
     expect(settings.nai.activeArtistId).toBe('art_a');
+  });
+
+  it('存量预设升级为整包:sampler 合法值保留,缺失/脏数据回填渠道值', async () => {
+    const settings = await hydrateWithNai({
+      sampler: 'k_euler',
+      artistPresets: [
+        { id: 'art_a', name: 'A', prompt: '', sampler: 'k_dpmpp_2m' },
+        { id: 'art_b', name: 'B', prompt: '' },
+        { id: 'art_c', name: 'C', prompt: '', sampler: 42 },
+      ],
+      activeArtistId: '',
+    });
+    const [a, b, c] = settings.nai.artistPresets;
+    expect(a.sampler).toBe('k_dpmpp_2m');
+    expect(b.sampler).toBe('k_euler');
+    expect(c.sampler).toBe('k_euler');
+  });
+
+  it('整包字段:模型白名单校验、数字夹取、Vibe 绑定与布尔保留', async () => {
+    const settings = await hydrateWithNai({
+      artistPresets: [
+        {
+          id: 'art_a',
+          name: 'A',
+          prompt: 'artist:a',
+          model: 'nai-diffusion-4-5-full',
+          noiseSchedule: 'native',
+          steps: 999,
+          scale: -3,
+          cfgRescale: 2,
+          seed: 12.6,
+          varietyBoost: false,
+          sampler: 'k_dpmpp_2m',
+          vibes: [
+            { id: 'v1', strength: 0.35 },
+            { id: '', strength: 0.5 },
+            { id: 'v2', strength: 5 },
+          ],
+        },
+        { id: 'art_b', name: 'B', prompt: '', model: 'not-a-model', steps: 'abc' },
+      ],
+      activeArtistId: '',
+    });
+    const [a, b] = settings.nai.artistPresets;
+    expect(a.model).toBe('nai-diffusion-4-5-full');
+    expect(a.noiseSchedule).toBe('native');
+    expect(a.steps).toBe(50);
+    expect(a.scale).toBe(0);
+    expect(a.cfgRescale).toBe(1);
+    expect(a.seed).toBe(13);
+    expect(a.varietyBoost).toBe(false);
+    expect(a.vibes).toEqual([
+      { id: 'v1', strength: 0.35 },
+      { id: 'v2', strength: 1 },
+    ]);
+    // 带整包字段的条目不再走存量回填:非法值归空/null
+    expect(b.model).toBe('');
+    expect(b.steps).toBeNull();
+    expect(b.vibes).toBeUndefined();
+  });
+
+  it('存量预设回填 Vibe:承接迁移时全局已启用的 vibe 及强度', async () => {
+    const settings = await hydrateWithNai({
+      vibes: [
+        { id: 'v1', name: 'V1', strength: 0.4, enabled: true },
+        { id: 'v2', name: 'V2', strength: 0.8, enabled: false },
+      ],
+      artistPresets: [{ id: 'art_a', name: 'A', prompt: 'artist:a' }],
+      activeArtistId: 'art_a',
+    });
+    expect(settings.nai.artistPresets[0].vibes).toEqual([{ id: 'v1', strength: 0.4 }]);
   });
 
   it('previewPath:合法字符串保留,缺失/脏数据视为无预览', async () => {
@@ -107,6 +185,62 @@ describe('NAI 画师串库', () => {
     expect(b.previewPath).toBeUndefined();
     expect(c.previewPath).toBeUndefined();
     expect(d.previewPath).toBeUndefined();
+  });
+
+  it('升级迁移:所有老预设继承当前模型与采样参数(如 DPM++),并快照已启用的 Vibe', async () => {
+    const settings = await hydrateWithNai({
+      model: 'nai-diffusion-4-5-full',
+      sampler: 'k_dpmpp_2m',
+      noiseSchedule: 'karras',
+      steps: 30,
+      scale: 6,
+      cfgRescale: 0.25,
+      seed: 123,
+      varietyBoost: true,
+      qualityTags: 'default q',
+      undesiredContent: 'default n',
+      vibes: [
+        { id: 'v1', name: 'V1', strength: 0.7, enabled: true },
+        { id: 'v2', name: 'V2', strength: 0.9, enabled: false },
+      ],
+      artistPresets: [
+        { id: 'art_a', name: 'A', prompt: 'artist:a', quality: 'qa', negative: 'na' },
+        { id: 'art_b', name: 'B', prompt: 'artist:b' },
+      ],
+      activeArtistId: 'art_a',
+    });
+    for (const preset of settings.nai.artistPresets) {
+      expect(preset.model).toBe('nai-diffusion-4-5-full');
+      expect(preset.sampler).toBe('k_dpmpp_2m');
+      expect(preset.noiseSchedule).toBe('karras');
+      expect(preset.steps).toBe(30);
+      expect(preset.scale).toBe(6);
+      expect(preset.cfgRescale).toBe(0.25);
+      expect(preset.seed).toBe(123);
+      expect(preset.varietyBoost).toBe(true);
+      expect(preset.vibes).toEqual([{ id: 'v1', strength: 0.7 }]);
+    }
+    // 原有的画师串与绑定提示词原样保留
+    expect(settings.nai.artistPresets[0].prompt).toBe('artist:a');
+    expect(settings.nai.artistPresets[0].quality).toBe('qa');
+    expect(settings.nai.artistPresets[1].quality).toBe('');
+  });
+
+  it('升级迁移:当前用的是 NAI 5 时,所有老预设的模型都绑定为 NAI 5', async () => {
+    const settings = await hydrateWithNai({
+      model: 'nai-diffusion-5-full',
+      sampler: 'k_dpmpp_2m',
+      artistPresets: [
+        { id: 'art_a', name: 'A', prompt: 'artist:a' },
+        { id: 'art_b', name: 'B', prompt: 'artist:b' },
+      ],
+      activeArtistId: '',
+    });
+    expect(settings.nai.artistPresets.map(p => p.model)).toEqual([
+      'nai-diffusion-5-full',
+      'nai-diffusion-5-full',
+    ]);
+    expect(settings.nai.artistPresets.map(p => p.sampler)).toEqual(['k_dpmpp_2m', 'k_dpmpp_2m']);
   });
 
   it('当前项指向已删条目 → 清成空串,**不**回落第一条', async () => {

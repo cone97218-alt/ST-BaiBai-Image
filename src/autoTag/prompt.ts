@@ -1,7 +1,7 @@
 import type { ChatMsg } from '@/api/client';
 import { templateSupportsNegative } from '@/backends/comfyTemplates';
 import { getWorkflowPlaceholders } from '@/backends/comfyui';
-import { naiSupportsCharacterPrompts } from '@/backends/nai';
+import { naiModel, naiSupportsCharacterPrompts } from '@/backends/nai';
 import type { Orientation } from '@/backends/size';
 import {
   cleanHistoryText,
@@ -55,7 +55,7 @@ export interface AutoTagProfile {
 
 export function autoTagProfile(): AutoTagProfile {
   const backend = settings.defaultBackend;
-  const naiCharPrompts = backend === 'nai' && naiSupportsCharacterPrompts(settings.nai.model);
+  const naiCharPrompts = backend === 'nai' && naiSupportsCharacterPrompts(naiModel(settings.nai));
   // 两项都取自同一个当前预设 / 渠道:切工作流即同时切走自然语言与画幅锁的口径
   const nl =
     backend === 'comfyui'

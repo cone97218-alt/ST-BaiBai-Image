@@ -275,6 +275,7 @@ export const BUILTIN_NAI_ARTISTS: readonly NaiArtistPreset[] = [
       '0.8::nnmbpx::,0.8::artist:yalmyu::,0.1::smilesmile1312,::,  artist:sh_(shinh), 0.4::chen bin::,0.4::dayama::,healthyman,bacheally,',
     quality: '',
     negative: '',
+    sampler: '',
   },
 ];
 
@@ -303,6 +304,54 @@ function naiActivePreset(nai: NaiSettings): NaiArtistPreset | null {
   );
 }
 
+/**
+ * 当前生效的模型:预设绑定的模型优先,留空/未选回落渠道级 model。
+ * 模型现在是「绘画预设」的一部分,切换预设连同模型一起切换;其它模块(自动 tag 规范、
+ * 出图元信息、面板提示)都走这里,避免各处再直接读 settings.nai.model 而漏掉预设绑定。
+ */
+export function naiModel(nai: NaiSettings): NaiSettings['model'] {
+  return ((naiActivePreset(nai)?.model ?? '').trim() || nai.model) as NaiSettings['model'];
+}
+
+/** 把预设绑定的 Vibe 集合与强度叠到 vibe 库上(只影响本次解析副本,不改库本体)。 */
+function applyPresetVibes(
+  vibes: NaiVibe[],
+  bindings: NonNullable<NaiArtistPreset['vibes']>,
+): NaiVibe[] {
+  const byId = new Map(bindings.map(b => [b.id, b]));
+  return vibes.map(v => {
+    const bound = byId.get(v.id);
+    return bound ? { ...v, enabled: true, strength: bound.strength } : { ...v, enabled: false };
+  });
+}
+
+/**
+ * 解析「当前生效的 NAI 设置」:把当前预设绑定的整包参数叠到渠道级设置上,返回副本。
+ *
+ * 回落规则:预设字段为空 / null / 未设 = 沿用渠道级默认;老预设没有新字段 → 行为与
+ * 改动前逐字节一致。预设绑定值 → 渠道级 → 内置默认 的完整链由本函数 + naiQualityTags /
+ * naiUndesiredContent / naiSampler 共同完成。
+ *
+ * 出图/参数构造/vibe 叠加统一先过这里;公开接口的临时 artistId 只是换一份 activeArtistId
+ * 再解析,天然连同模型、采样参数与 Vibe 一起切换,不写回 settings。
+ */
+export function resolveNaiPreset(nai: NaiSettings): NaiSettings {
+  const preset = naiActivePreset(nai);
+  if (!preset) return nai;
+  return {
+    ...nai,
+    model: naiModel(nai),
+    sampler: (preset.sampler ?? '').trim() || nai.sampler,
+    noiseSchedule: (preset.noiseSchedule ?? '').trim() || nai.noiseSchedule,
+    steps: typeof preset.steps === 'number' ? preset.steps : nai.steps,
+    scale: typeof preset.scale === 'number' ? preset.scale : nai.scale,
+    cfgRescale: typeof preset.cfgRescale === 'number' ? preset.cfgRescale : nai.cfgRescale,
+    seed: typeof preset.seed === 'number' ? preset.seed : nai.seed,
+    varietyBoost: typeof preset.varietyBoost === 'boolean' ? preset.varietyBoost : nai.varietyBoost,
+    vibes: preset.vibes === undefined ? nai.vibes : applyPresetVibes(nai.vibes, preset.vibes),
+  };
+}
+
 /** 当前生效的画师串快照（id / 名字 / 正文）。未选或正文全空白 → null。
  *  拼装（naiArtistPrompt）与随图记录（generateNaiImage 的 usage）都走这里，保证
  *  「真发出去的画师串」与「记下来的画师串」永远同源。 */
@@ -326,13 +375,58 @@ export function naiArtistPrompt(nai: NaiSettings): string {
  */
 export function naiQualityTags(nai: NaiSettings): string {
   const bound = naiActivePreset(nai)?.quality.trim();
-  return bound || nai.qualityTags.trim() || naiDefaultQualityTags(nai.model);
+  return bound || nai.qualityTags.trim() || naiDefaultQualityTags(naiModel(nai));
 }
 
 /** 负面提示词解析链:配方绑定值 → 渠道覆盖值(undesiredContent)→ 内置默认(模型官方负面词)。 */
 export function naiUndesiredContent(nai: NaiSettings): string {
   const bound = naiActivePreset(nai)?.negative.trim();
-  return bound || nai.undesiredContent.trim() || naiDefaultUndesired(nai.model);
+  return bound || nai.undesiredContent.trim() || naiDefaultUndesired(naiModel(nai));
+}
+
+/**
+ * 采样器解析链:预设绑定值 → 渠道级 sampler → 模型不支持时的安全回退。
+ * 预设留空(含未选/悬空/内置条)= 跟随渠道级;渠道级与预设绑定值在 V5 上不受支持时
+ * 一律回退 k_euler_ancestral —— 与本次改动前的渠道级规则逐字节一致。
+ */
+export function naiSampler(nai: NaiSettings): string {
+  const chosen = (naiActivePreset(nai)?.sampler ?? '').trim() || nai.sampler;
+  return isNai5(naiModel(nai)) && !NAI_V5_SAMPLERS.has(chosen) ? 'k_euler_ancestral' : chosen;
+}
+
+/**
+ * 新建预设时自动绑定的「当前值」快照:把当前**实际生效**的整包参数(解析后的正/负面词、
+ * 模型、采样器、噪声表、步数、Scale、Rescale、种子、Variety Boost 与已启用 Vibe 及强度)
+ * 抄成一份显式绑定,让新预设一出生就自带完整搭配;画师串正文留空由用户填写。
+ * 之后改默认参数不会悄悄改掉它,留空/恢复默认仍可手动改回「跟随默认」。
+ */
+export function naiPresetBindingSnapshot(nai: NaiSettings): {
+  quality: string;
+  negative: string;
+  sampler: string;
+  model: string;
+  noiseSchedule: string;
+  steps: number;
+  scale: number;
+  cfgRescale: number;
+  seed: number;
+  varietyBoost: boolean;
+  vibes: { id: string; strength: number }[];
+} {
+  const eff = resolveNaiPreset(nai);
+  return {
+    quality: naiQualityTags(eff),
+    negative: naiUndesiredContent(eff),
+    sampler: eff.sampler,
+    model: eff.model,
+    noiseSchedule: eff.noiseSchedule,
+    steps: eff.steps,
+    scale: eff.scale,
+    cfgRescale: eff.cfgRescale,
+    seed: eff.seed,
+    varietyBoost: eff.varietyBoost,
+    vibes: eff.vibes.filter(v => v.enabled).map(v => ({ id: v.id, strength: v.strength })),
+  };
 }
 
 /**
@@ -350,7 +444,7 @@ export function fullPositivePrompt(nai: NaiSettings, prompt: string, nl = ''): s
   const artist = naiArtistPrompt(nai);
   const quality = naiQualityTags(nai);
   const tags = [artist, prompt.trim(), quality].filter(Boolean).join(', ');
-  return naiSupportsCharacterPrompts(nai.model) && nl.trim() ? `${tags}. ${nl.trim()}` : tags;
+  return naiSupportsCharacterPrompts(naiModel(nai)) && nl.trim() ? `${tags}. ${nl.trim()}` : tags;
 }
 
 function characterCaption(character: ImageCharacterPrompt): string {
@@ -430,7 +524,9 @@ function buildComicBaseCaption(basePrompt: string, comic?: ComicPageData): strin
   return `${visualPart} Text: ${texts.join('\n\n')}`;
 }
 
-export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues): JsonObject {
+export function buildNaiParameters(naiInput: NaiSettings, values: NaiGenerateValues): JsonObject {
+  // 整包解析:模型/采样参数/Vibe 启用集合都取「当前预设 → 渠道级默认」的结果
+  const nai = resolveNaiPreset(naiInput);
   // 显式尺寸优先；否则按方向取用户配的那一格，没填回落竖屏默认。
   const explicit =
     values.width && values.height ? parseResolution(`${values.width}×${values.height}`) : null;
@@ -442,7 +538,7 @@ export function buildNaiParameters(nai: NaiSettings, values: NaiGenerateValues):
   const prompt = buildComicBaseCaption(basePrompt, values.comic);
   const negative = fullNegativePrompt(nai);
   const skipCfg = skipCfgAboveSigma(width, height, nai.model, nai.varietyBoost);
-  const sampler = isNai5(nai.model) && !NAI_V5_SAMPLERS.has(nai.sampler) ? 'k_euler_ancestral' : nai.sampler;
+  const sampler = naiSampler(nai);
 
   const params: JsonObject = {
     params_version: isNai5(nai.model) ? 4 : 3,
@@ -565,9 +661,10 @@ export interface VibeApplication {
  */
 export function applyVibes(
   params: JsonObject,
-  nai: NaiSettings,
+  naiInput: NaiSettings,
   dataById: ReadonlyMap<string, NaiVibeData>,
 ): VibeApplication {
+  const nai = resolveNaiPreset(naiInput);
   const active = nai.vibes.filter(v => v.enabled);
   if (!active.length) return { applied: [], skipped: [] };
   if (!naiSupportsVibes(nai.model)) return { applied: [], skipped: active.map(vibe => vibe.name) };
@@ -712,7 +809,7 @@ export interface NaiImageOutput {
  * 报给卡片显示 —— 否则用户看着「生成中…」一动不动几十秒,只会以为卡死了再点一次。
  */
 export async function generateNaiImage(
-  nai: NaiSettings,
+  naiInput: NaiSettings,
   values: NaiGenerateValues,
   signal?: AbortSignal,
   opts: {
@@ -720,6 +817,9 @@ export async function generateNaiImage(
     onStreamPreview?: (preview: { url: string; step: number; total: number }) => void;
   } = {},
 ): Promise<NaiImageOutput> {
+  // 整包解析:模型/采样参数/Vibe 启用集合随当前预设一起生效(公开接口的临时 artistId
+  // 已在上游换好 activeArtistId,这里统一解析,不写回 settings)
+  const nai = resolveNaiPreset(naiInput);
   if (!nai.key.trim()) throw new NaiError('请先填写 NAI API Key');
   if (!values.prompt.trim()) throw new NaiError('正向提示词不能为空');
 

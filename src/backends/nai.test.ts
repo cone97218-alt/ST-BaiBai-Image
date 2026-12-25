@@ -11,8 +11,12 @@ import {
   naiDefaultQualityTags,
   naiDefaultUndesired,
   naiEndpoint,
+  naiModel,
+  naiPresetBindingSnapshot,
   naiRandomSeed,
+  naiSampler,
   parseNaiv4vibe,
+  resolveNaiPreset,
   parseResolution,
   skipCfgAboveSigma,
   unzipNaiImage,
@@ -171,6 +175,7 @@ describe('画师串拼装', () => {
     prompt,
     quality: '',
     negative: '',
+    sampler: '',
     ...extra,
   });
 
@@ -238,6 +243,7 @@ describe('配方绑定正/负面词(解析链:配方 → 渠道 → 官方)', ()
     prompt: 'artist:a',
     quality: '',
     negative: '',
+    sampler: '',
     ...extra,
   });
   const withPreset = (extra: Partial<NaiArtistPreset>, rest: Partial<NaiSettings> = {}) =>
@@ -313,6 +319,272 @@ describe('配方绑定正/负面词(解析链:配方 → 渠道 → 官方)', ()
   });
 });
 
+describe('预设绑定采样器(解析链:预设 → 渠道 → V5 回退)', () => {
+  const preset = (extra: Partial<NaiArtistPreset>): NaiArtistPreset => ({
+    id: 'art_a',
+    name: 'A',
+    prompt: 'artist:a',
+    quality: '',
+    negative: '',
+    sampler: '',
+    ...extra,
+  });
+  const withPreset = (extra: Partial<NaiArtistPreset>, rest: Partial<NaiSettings> = {}) =>
+    nai({ artistPresets: [preset(extra)], activeArtistId: 'art_a', ...rest });
+
+  it('预设绑定采样器优先于渠道级 sampler,并进入实际请求参数', () => {
+    const s = withPreset({ sampler: 'k_dpmpp_2m' }, { sampler: 'k_euler' });
+    expect(naiSampler(s)).toBe('k_dpmpp_2m');
+    expect(buildNaiParameters(s, { prompt: '1girl', seed: 1 }).sampler).toBe('k_dpmpp_2m');
+  });
+
+  it('预设留空 / 未选 / 悬空 → 跟随渠道级 sampler', () => {
+    expect(naiSampler(withPreset({}, { sampler: 'k_euler' }))).toBe('k_euler');
+    expect(naiSampler(nai({ sampler: 'k_euler' }))).toBe('k_euler');
+    const dangling = nai({
+      artistPresets: [preset({ sampler: 'k_dpmpp_2m' })],
+      activeArtistId: 'art_gone',
+      sampler: 'k_euler',
+    });
+    expect(naiSampler(dangling)).toBe('k_euler');
+  });
+
+  it('切换预设 = 采样器一起切换;切到「不使用」回渠道默认', () => {
+    const s = nai({
+      artistPresets: [
+        preset({ id: 'art_a', sampler: 'k_euler_ancestral' }),
+        preset({ id: 'art_b', prompt: 'artist:b', sampler: 'k_dpmpp_2m' }),
+      ],
+      activeArtistId: 'art_a',
+      sampler: 'k_euler',
+    });
+    expect(naiSampler(s)).toBe('k_euler_ancestral');
+    s.activeArtistId = 'art_b';
+    expect(naiSampler(s)).toBe('k_dpmpp_2m');
+    s.activeArtistId = '';
+    expect(naiSampler(s)).toBe('k_euler');
+  });
+
+  it('V5 不支持预设绑定的采样器时回退 k_euler_ancestral,支持的那条照常生效', () => {
+    const bad = withPreset({ sampler: 'ddim_v3' }, { model: 'nai-diffusion-5-full' });
+    expect(naiSampler(bad)).toBe('k_euler_ancestral');
+    expect(buildNaiParameters(bad, { prompt: '1girl', seed: 1 }).sampler).toBe('k_euler_ancestral');
+    const ok = withPreset({ sampler: 'k_euler' }, { model: 'nai-diffusion-5-full' });
+    expect(naiSampler(ok)).toBe('k_euler');
+  });
+});
+
+describe('新建预设的自动绑定快照', () => {
+  it('承接当前生效的整包参数(正/负面词、模型、采样参数、Vibe)', () => {
+    const s = nai({
+      model: 'nai-diffusion-4-5-full',
+      qualityTags: 'channel q',
+      undesiredContent: 'channel n',
+      sampler: 'k_dpmpp_2m',
+      steps: 30,
+      scale: 6,
+      cfgRescale: 0.25,
+      seed: 123,
+      varietyBoost: false,
+    });
+    expect(naiPresetBindingSnapshot(s)).toMatchObject({
+      quality: 'channel q',
+      negative: 'channel n',
+      sampler: 'k_dpmpp_2m',
+      model: 'nai-diffusion-4-5-full',
+      steps: 30,
+      scale: 6,
+      cfgRescale: 0.25,
+      seed: 123,
+      varietyBoost: false,
+      noiseSchedule: 'karras',
+      vibes: [],
+    });
+  });
+
+  it('渠道级留空 → 绑定当前模型官方词,其余取渠道值', () => {
+    const s = nai({ model: 'nai-diffusion-4-5-full', qualityTags: '', undesiredContent: '', sampler: 'k_euler' });
+    expect(naiPresetBindingSnapshot(s)).toMatchObject({
+      quality: naiDefaultQualityTags('nai-diffusion-4-5-full'),
+      negative: naiDefaultUndesired('nai-diffusion-4-5-full'),
+      sampler: 'k_euler',
+      model: 'nai-diffusion-4-5-full',
+      steps: 28,
+    });
+  });
+
+  it('有当前预设时承接其绑定值(新建 = 当前生效配置快照)', () => {
+    const s = nai({
+      qualityTags: 'channel q',
+      undesiredContent: 'channel n',
+      sampler: 'k_euler',
+      artistPresets: [
+        {
+          id: 'art_a',
+          name: 'A',
+          prompt: 'artist:a',
+          quality: 'preset q',
+          negative: 'preset n',
+          sampler: 'k_dpmpp_2m',
+          steps: 12,
+        },
+      ],
+      activeArtistId: 'art_a',
+    });
+    expect(naiPresetBindingSnapshot(s)).toMatchObject({
+      quality: 'preset q',
+      negative: 'preset n',
+      sampler: 'k_dpmpp_2m',
+      steps: 12,
+    });
+  });
+});
+
+describe('绘画预设整包解析(模型/采样参数/Vibe)', () => {
+  const preset = (extra: Partial<NaiArtistPreset>): NaiArtistPreset => ({
+    id: 'art_a',
+    name: 'A',
+    prompt: '',
+    quality: '',
+    negative: '',
+    sampler: '',
+    ...extra,
+  });
+
+  it('切换预设 = 模型、采样器、噪声表、步数、Scale、Rescale、种子、Variety Boost 一起切换', () => {
+    const s = nai({
+      artistPresets: [
+        preset({
+          id: 'art_a',
+          model: 'nai-diffusion-4-5-full',
+          sampler: 'k_euler',
+          noiseSchedule: 'karras',
+          steps: 20,
+          scale: 4,
+          cfgRescale: 0,
+          seed: 111,
+          varietyBoost: false,
+        }),
+        preset({
+          id: 'art_b',
+          prompt: 'artist:b',
+          model: 'nai-diffusion-5-full',
+          sampler: 'k_dpmpp_2m',
+          noiseSchedule: 'native',
+          steps: 35,
+          scale: 7,
+          cfgRescale: 0.5,
+          seed: 222,
+          varietyBoost: true,
+        }),
+      ],
+      activeArtistId: 'art_a',
+    });
+    const a = buildNaiParameters(s, { prompt: '1girl' });
+    expect(a.sampler).toBe('k_euler');
+    expect(a.steps).toBe(20);
+    expect(a.scale).toBe(4);
+    expect(a.cfg_rescale).toBe(0);
+    expect(a.seed).toBe(111);
+    expect(a.noise_schedule).toBe('karras');
+    expect(a.params_version).toBe(3);
+    expect(naiModel(s)).toBe('nai-diffusion-4-5-full');
+
+    s.activeArtistId = 'art_b';
+    const b = buildNaiParameters(s, { prompt: '1girl' });
+    expect(b.sampler).toBe('k_dpmpp_2m');
+    expect(b.steps).toBe(35);
+    expect(b.scale).toBe(7);
+    expect(b.cfg_rescale).toBe(0.5);
+    expect(b.seed).toBe(222);
+    expect(b.noise_schedule).toBe('native');
+    expect(b.params_version).toBe(4);
+    expect(naiModel(s)).toBe('nai-diffusion-5-full');
+
+    // 切回「不使用」→ 回落渠道默认
+    s.activeArtistId = '';
+    const d = buildNaiParameters(s, { prompt: '1girl' });
+    expect(d.sampler).toBe('k_euler');
+    expect(d.steps).toBe(28);
+    expect(naiModel(s)).toBe('nai-diffusion-4-5-full');
+  });
+
+  it('预设留空的字段跟随渠道默认(老数据零变化)', () => {
+    const s = nai({
+      model: 'nai-diffusion-4-5-full',
+      sampler: 'k_euler',
+      steps: 28,
+      scale: 5,
+      cfgRescale: 0,
+      seed: 0,
+      noiseSchedule: 'karras',
+      varietyBoost: true,
+      artistPresets: [preset({})],
+      activeArtistId: 'art_a',
+    });
+    const p = buildNaiParameters(s, { prompt: '1girl' });
+    expect(p.sampler).toBe('k_euler');
+    expect(p.steps).toBe(28);
+    expect(p.scale).toBe(5);
+    expect(p.cfg_rescale).toBe(0);
+    expect(p.noise_schedule).toBe('karras');
+    expect(p.params_version).toBe(3);
+    expect(naiModel(s)).toBe('nai-diffusion-4-5-full');
+  });
+
+  it('预设绑定 Vibe:启用集合与强度随预设切换,未绑定的旧预设沿用全局', () => {
+    const vibes: NaiVibe[] = [
+      {
+        id: 'v1',
+        name: 'V1',
+        dataPath: '',
+        thumbnailPath: '',
+        modelKeys: ['v4-5full'],
+        hasImage: false,
+        fingerprint: '',
+        strength: 0.5,
+        enabled: true,
+        group: '',
+      },
+      {
+        id: 'v2',
+        name: 'V2',
+        dataPath: '',
+        thumbnailPath: '',
+        modelKeys: ['v4-5full'],
+        hasImage: false,
+        fingerprint: '',
+        strength: 0.8,
+        enabled: false,
+        group: '',
+      },
+    ];
+    const s = nai({
+      vibes,
+      artistPresets: [
+        preset({ id: 'art_a', vibes: [{ id: 'v2', strength: 0.3 }] }),
+        preset({ id: 'art_b', vibes: [{ id: 'v1', strength: 0.9 }, { id: 'v2', strength: 0.2 }] }),
+      ],
+      activeArtistId: 'art_a',
+    });
+    const a = resolveNaiPreset(s);
+    expect(a.vibes.filter(v => v.enabled).map(v => [v.id, v.strength])).toEqual([['v2', 0.3]]);
+
+    s.activeArtistId = 'art_b';
+    const b = resolveNaiPreset(s);
+    expect(b.vibes.filter(v => v.enabled).map(v => [v.id, v.strength])).toEqual([
+      ['v1', 0.9],
+      ['v2', 0.2],
+    ]);
+
+    s.artistPresets.push(preset({ id: 'art_legacy' }));
+    s.activeArtistId = 'art_legacy';
+    const l = resolveNaiPreset(s);
+    expect(l.vibes.map(v => v.enabled)).toEqual([true, false]);
+    expect(l.vibes.map(v => v.strength)).toEqual([0.5, 0.8]);
+  });
+});
+
 describe('NAI V5 support', () => {
   it('uses official model defaults and params_version 4', () => {
     for (const model of ['nai-diffusion-5-full', 'nai-diffusion-5-curated'] as const) {
@@ -362,7 +634,7 @@ describe('NAI V5 support', () => {
     const settings = nai({
       model: 'nai-diffusion-5-full',
       qualityTags: 'very aesthetic',
-      artistPresets: [{ id: 'artist', name: 'Artist', prompt: 'artist:test', quality: '', negative: '' }],
+      artistPresets: [{ id: 'artist', name: 'Artist', prompt: 'artist:test', quality: '', negative: '', sampler: '' }],
       activeArtistId: 'artist',
     });
     const params = buildNaiParameters(settings, {
@@ -475,7 +747,7 @@ describe('buildNaiParameters', () => {
     // NAI4/4.5 读 v4_prompt,两者会拿到不同提示词且只在 NAI3 上暴露。此断言把「同源」钉死:
     // 任何拼装改动都必须留在 fullPositivePrompt 内部,不能在调用点单独加料。
     const s = nai({
-      artistPresets: [{ id: 'art_a', name: 'A', prompt: 'artist:a', quality: '', negative: '' }],
+      artistPresets: [{ id: 'art_a', name: 'A', prompt: 'artist:a', quality: '', negative: '', sampler: '' }],
       activeArtistId: 'art_a',
     });
     const p = buildNaiParameters(s, { prompt: '1girl', seed: 1 });

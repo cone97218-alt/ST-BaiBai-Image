@@ -150,8 +150,9 @@ export interface GenerateRequest {
   /** 指定种子(正整数)。省略 = 按用户设置决定(NAI 面板固定种子,否则随机)。 */
   seed?: number;
   /**
-   * 本次临时使用的画师串 id（NAI 专用）。省略 = 用用户当前画师串；
-   * 空串 = 明确不用画师串。不会写回用户设置。
+   * 本次临时使用的绘画预设 id（旧称画师串，NAI 专用）。省略 = 用用户当前预设；
+   * 空串 = 明确不用预设（沿用默认参数与渠道默认）。不会写回用户设置。
+   * 切换时会连同该预设绑定的正/负面提示词、模型、采样参数与 Vibe 一起生效。
    */
   artistId?: string;
   /**
@@ -331,7 +332,7 @@ export interface PublicPromptPresetImport {
   entries: PublicPromptPresetImportEntry[];
 }
 
-/** 画师串的只读摘要。仅 NAI 有；ComfyUI 返回空数组。 */
+/** 绘画预设（旧称画师串）的只读摘要。仅 NAI 有；ComfyUI 返回空数组。 */
 export interface PublicArtistPreset {
   id: string;
   name: string;
@@ -652,7 +653,7 @@ export interface STBaiBaiImageApi {  /** 本接口数据结构的版本。第三
     },
     options?: { signal?: AbortSignal },
   ): Promise<{ base64: string; mime: string }>;
-  /** 列可用的画师串（内置 + 用户自定义）；ComfyUI 下为空数组。 */
+  /** 列可用的绘画预设（旧称画师串；内置 + 用户自定义）；ComfyUI 下为空数组。 */
   listArtists(): PublicArtistPreset[];
   /** 列可用的文字预设（内置 + 用户自定义）。 */
   listTextPresets(): PublicTextPromptPreset[];
